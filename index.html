@@ -377,6 +377,13 @@ const fmtDate = s => { const d = parseISO(s); return DAYS[d.getDay()] + " " + d.
 const CONF_RANK = { verified: 3, estimated: 2, unknown: 1 };
 const weakest = list => list.reduce((a, b) => (CONF_RANK[b] < CONF_RANK[a] ? b : a), "verified");
 const num = n => (n == null ? "—" : R(n).toLocaleString());
+/* LL-664: food WEIGHTS read and type in ounces unless units are metric.
+   Storage stays grams; macros (protein, carbs, fat, fiber) stay grams. */
+const foodOz = () => !(typeof S !== "undefined" && S && S.settings && S.settings.units === "metric");
+const fUnit = () => (foodOz() ? "oz" : "g");
+const fVal = g => (g == null || g === "" ? "" : (foodOz() ? Math.round(g / 28.3495 * 10) / 10 : R(g)));
+const fGrams = v => (foodOz() ? v * 28.3495 : v);
+const amt = g => (g == null ? "—" : (foodOz() ? (g > 0 ? Math.max(0.1, fVal(g)) : 0).toLocaleString() + " oz" : num(g) + " g"));
 
 /* ============================================================
    1. STORAGE ADAPTER  —  window.storage → localStorage → memory
@@ -2954,7 +2961,7 @@ function groceryText(lines, title, sub, foot) {
       const q = groceryQty(l);
       out.push("  [ ] " + l.name + (q ? " — " + q : "") +
         (l.purchaseUnit ? "   (" + l.purchaseUnit + ")" : ""));
-      if (l.haveG > 0) out.push("        pantry already holds " + num(l.haveG) + " g");
+      if (l.haveG > 0) out.push("        pantry already holds " + amt(l.haveG) + "");
       if (l.perishBy) out.push("        use by " + fmtDate(l.perishBy));
       if (f && f.perishNote) out.push("        " + f.perishNote);
       /* constraint 10: a number never travels without its confidence */
@@ -2989,7 +2996,7 @@ function groceryPrintHTML(lines, title, sub, foot) {
         b += '<li><span class="box"></span><span class="it"><span class="nm">' + esc(l.name) + "</span>" +
           (q || l.purchaseUnit ? ' <span class="qty">' + esc(q) + (l.purchaseUnit ? " · " + esc(l.purchaseUnit) : "") + "</span>" : "");
         const notes = [];
-        if (l.haveG > 0) notes.push("pantry already holds " + num(l.haveG) + " g");
+        if (l.haveG > 0) notes.push("pantry already holds " + amt(l.haveG) + "");
         if (l.perishBy) notes.push("use by " + fmtDate(l.perishBy));
         if (f && f.perishNote) notes.push(esc(f.perishNote));
         /* constraint 10: a number never travels without its confidence */
@@ -3217,7 +3224,7 @@ function removeManualLine(weekId, lineId) {
    own words for a free-text line, nothing when there is nothing to say. */
 function groceryQty(l) {
   if (l.qtyText) return l.qtyText;
-  if (l.foodId) return num(l.needG) + " g";
+  if (l.foodId) return amt(l.needG) + "";
   return "";
 }
 /* "Checking an item optionally writes it to pantry" — optionally, so it is a
@@ -3293,7 +3300,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":128,"date":"2026-11-14","id":"9b58ffe726ee"};
+const BUILD = {"n":130,"date":"2026-12-03","id":"b615eb37e301"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -3487,7 +3494,7 @@ function viewMeals(p) {
     h += '<div class="card" style="margin-top:.9rem"><div class="eyebrow">Logged today</div><div style="margin-top:.5rem">';
     for (const e of entries) {
       h += '<div class="item"><span class="grow"><span class="nm">' + (e.confidence !== "verified" ? "~ " : "") + esc(e.name) +
-        '</span><br><span class="sub num">' + (e.grams != null ? R(e.grams) + " g · " : "") + R(e.macros.kcal) + " kcal · " + R1(e.macros.p) + ' g P</span></span>' +
+        '</span><br><span class="sub num">' + (e.grams != null ? amt(e.grams) + " · " : "") + R(e.macros.kcal) + " kcal · " + R1(e.macros.p) + ' g P</span></span>' +
         '<span class="conf ' + e.confidence + '">' + e.confidence.toUpperCase() + '</span>' +
         '<button class="btn sm danger" data-act="unlog" data-id="' + e.id + '">Remove</button></div>';
     }
@@ -3809,7 +3816,7 @@ function viewSettings() {
     prefRow("Text size — each option is shown at the size it sets", scaleChips()) +
     prefRow("Theme", ["dark", "light"].map(v =>
       '<button class="chipbtn" data-act="setTheme" data-v="' + v + '" aria-pressed="' + (S.settings.theme === v) + '">' + v + '</button>').join("")) +
-    prefRow("Units", [["imperial", "lb / in"], ["metric", "kg / cm"]].map(([v, l]) =>
+    prefRow("Units", [["imperial", "lb / in / oz"], ["metric", "kg / cm / g"]].map(([v, l]) =>
       '<button class="chipbtn" data-act="setUnits" data-v="' + v + '" aria-pressed="' + (S.settings.units === v) + '">' + l + '</button>').join("")) +
     prefRow("Week starts", [[1, "Monday"], [0, "Sunday"]].map(([v, l]) =>
       '<button class="chipbtn" data-act="setWeekStart" data-v="' + v + '" aria-pressed="' + (S.settings.weekStartsOn === v) + '">' + l + '</button>').join("")) +
@@ -4103,6 +4110,9 @@ function viewProgramDash(p, enr) {
   const t = programOf(enr.templateKey);
   const rowToday = rowOf(p.id, UI.date);
   const kToday = dayKeyOn(p.id, UI.date);
+  /* LL-663: behind on the plan, today offers ONE workout, the next unfinished one. */
+  const behind = !!(nx && nx.lateDays > 0);
+  const catchUp = behind && UI.date === today;
   let h = '<div class="card" role="region" aria-label="Next workout"><div class="eyebrow">Next workout</div>';
   if (!nx) {
     const rv = weekReview(p.id, today);
@@ -4114,25 +4124,23 @@ function viewProgramDash(p, enr) {
   h += '<p style="margin:.4rem 0 0;font-size:1.5rem;font-weight:700">' + esc(nx.name) + '</p>' +
     '<p class="muted" style="margin:.2rem 0 0;font-size:.9375rem">' + esc(t.name) + ' · week ' + nx.weekIndex + ' of ' + t.weeks + ' · about ' + sessionEstimateMin(enr, nx.dayKey) + ' min</p>';
   const after = scheduleFor(p.id, today).filter(r => r.ordinal > nx.ordinal).slice(0, 2);
-  if (after.length) h += '<p class="muted" style="margin:.2rem 0 0;font-size:.875rem">Then: ' + after.map(r => esc(r.name) + " " + esc(fmtDate(r.date))).join(" · ") + '</p>';
-  if (nx.lateDays > 0) h += '<p class="dense" style="margin:.6rem 0 0">' + esc(nx.name) + ' was planned for ' + esc(fmtDate(nx.date)) + '. It is still your next workout.</p>';
-  if (nx.shiftOffer && !(enr.keep && enr.keep["shift:" + nx.ordinal])) h += '<div class="wrap" style="margin-top:.5rem">' +
-    '<button class="chipbtn" data-act="shiftSheet" data-o="' + nx.ordinal + '">Move the remaining days</button>' +
-    '<button class="chipbtn" data-act="shiftKeep" data-o="' + nx.ordinal + '">Leave the dates</button></div>';
-  if (kToday === "rest") {
+  if (after.length) h += '<p class="muted" style="margin:.2rem 0 0;font-size:.875rem">Then: ' + after.map(r => esc(r.name) + (behind ? "" : " " + esc(fmtDate(r.date)))).join(" · ") + '</p>';
+  if (catchUp) {
+    const sToday = sessionOn(p.id, today);
+    if (!(sToday && sToday.finishedAt)) h += '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="progStartNext">Start ' + esc(nx.name) + '</button>' +
+      '<p class="muted" style="font-size:.8125rem;margin:.4rem 0 0">Planned ' + esc(fmtDate(nx.date)) + '. Starting it moves the rest of the plan to match.</p>';
+  } else if (kToday === "rest") {
     h += '<p style="margin:.6rem 0 0;font-size:1rem"><b>' + esc(fmtDate(UI.date)) + ' is a rest day.</b> <span class="muted">Optional easy walking and mobility. It is not a lifting session and nothing is counted against it.</span></p>';
     const blocks = scheduledFor(p.id, UI.date).filter(x => (x.blocks || []).some(b => b.kind === "block"));
     if (blocks.length) h += '<p class="muted" style="margin:.3rem 0 0;font-size:.875rem">Optional today: ' + esc(blocks.map(b => b.name).join(", ")) + '. <button class="chipbtn" data-act="sessionStart">Log it</button></p>';
   } else if (rowToday && kToday) {
     const sToday = sessionOn(p.id, UI.date);
-    const label = sToday && sToday.finishedAt ? null : (sToday ? "Resume " + esc(dayTitle(enr, kToday)) : "Start " + esc(dayTitle(enr, kToday)));
+    const label = sToday && sToday.finishedAt ? null : (sToday ? "Resume " + esc(dayTitle(enr, kToday)) : "Start " + esc(dayTitle(enr, kToday))) + (UI.date === today ? "" : " · " + esc(fmtDate(UI.date)));
     if (label) h += '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="progStart">' + label + '</button>';
-    if (UI.date !== nx.date && !(sToday && sToday.finishedAt)) h += '<p class="muted" style="font-size:.8125rem;margin:.4rem 0 0">' + esc(fmtDate(UI.date)) + ' is ' + esc(dayTitle(enr, kToday)) + ' on the plan; the next unfinished one is ' + esc(nx.name) + '.</p>';
   } else if (!rowToday) {
     h += '<p class="muted" style="margin:.6rem 0 0;font-size:.9375rem">' + esc(fmtDate(UI.date)) + ' is outside the program dates. Log anything you did with Start a session below.</p>' +
       '<div style="height:.6rem"></div><button class="btn full" data-act="sessionStart">Start a session</button>';
   }
-  if (UI.date !== nx.date && nx.date !== today) h += '<p class="muted" style="font-size:.8125rem;margin:.4rem 0 0">Open ' + esc(fmtDate(nx.date)) + ' on the date to start ' + esc(nx.name) + '.</p>';
   if (p.isMinor) h += '<p class="dense" style="margin:.6rem 0 0">Technique first. A supervising adult is with you for every lift, and the weight is yours alone — nobody else&rsquo;s numbers apply.</p>';
   h += '</div>';
   /* this cycle: the five lifting days of the week the next workout is in */
@@ -4144,7 +4152,7 @@ function viewProgramDash(p, enr) {
     const done = r.status === "done" || r.status === "unrecorded";
     h += '<button class="chipbtn" data-act="cycleSheet" data-o="' + r.ordinal + '" aria-pressed="' + done + '" aria-label="' + esc(r.name) + ', ' + esc(fmtDate(r.date)) + ', ' + r.status + '">' + (done ? '✓ ' : '') + esc(r.name) + '</button>';
   }
-  h += '</div><p class="muted" style="font-size:.8125rem;margin:.4rem 0 0">Rest days: ' + esc(rows.filter(r => r.kind === "rest").map(r => fmtDate(r.date)).join(", ") || "—") + '</p></div>';
+  h += '</div>' + (behind ? '' : '<p class="muted" style="font-size:.8125rem;margin:.4rem 0 0">Rest days: ' + esc(rows.filter(r => r.kind === "rest").map(r => fmtDate(r.date)).join(", ") || "—") + '</p>') + '</div>';
   return h;
 }
 function viewCheckin(p) {
@@ -4431,21 +4439,6 @@ function sheetFinish() {
   let h = sheetHead("Finish " + s.name + "?", done + " of " + tpl.length + " exercises marked done · " + sets + " working set" + (sets === 1 ? "" : "s") + (skipped ? " · " + skipped + " skipped" : ""));
   h += '<p style="font-size:.9375rem;margin:.2rem 0 .6rem">Sets you did not mark stay unmarked. Nothing is filled in for you, and you can reopen the session any time.</p>';
   h += '<button class="btn primary full tall" data-act="sessionFinish">Finish workout</button><div style="height:.5rem"></div><button class="btn full" data-act="closeSheet">Keep going</button>';
-  openSheet(h);
-}
-function sheetShift(ordinal) {
-  const p = profile(), enr = activeEnrollment(p.id);
-  if (!enr) return;
-  const row = enr.schedule.find(r => r.ordinal === ordinal);
-  const today = isoDate(), delta = daysBetween(row.date, today);
-  let h = sheetHead("Move the remaining days?", dayTitle(enr, row.dayKey) + " was planned for " + fmtDate(row.date) + ". Today is " + fmtDate(today) + ".");
-  h += '<p style="font-size:.9375rem;margin:.2rem 0 .5rem">Every unfinished day moves by ' + delta + ' day' + (delta === 1 ? '' : 's') + ', so the spacing stays. Nothing lands on top of anything else.</p>';
-  h += '<table class="mono-table"><thead><tr><th scope="col">Day</th><th scope="col">Now</th><th scope="col">Moved</th></tr></thead><tbody>';
-  for (const r of enr.schedule.filter(r => r.ordinal >= ordinal && !rowResolved(p.id, r)).slice(0, 7))
-    h += '<tr><td>' + esc(dayTitle(enr, r.dayKey)) + '</td><td>' + esc(fmtDate(r.date)) + '</td><td>' + esc(fmtDate(shiftDate(r.date, delta))) + '</td></tr>';
-  h += '</tbody></table><p class="muted" style="font-size:.75rem;margin:.3rem 0 .6rem">First seven shown; all later days move the same way.</p>';
-  h += '<button class="btn primary full tall" data-act="shiftDo" data-o="' + ordinal + '">Move the remaining days</button><div style="height:.5rem"></div>' +
-    '<button class="btn full" data-act="shiftKeep" data-o="' + ordinal + '">Keep the dates as they are</button>';
   openSheet(h);
 }
 function sheetCycle(ordinal) {
@@ -7340,7 +7333,7 @@ function groceryRow(weekId, l, guard) {
     (l.manual ? ' <span class="owner">ADDED BY HAND</span>' : '') + '</span>' +
     (q || l.purchaseUnit || l.haveG > 0 ? '<br><span class="sub num">' + esc(q) +
       (l.purchaseUnit ? (q ? ' · ' : '') + esc(l.purchaseUnit) : '') +
-      (l.haveG > 0 ? ' · pantry has ' + num(l.haveG) + ' g' : '') +
+      (l.haveG > 0 ? ' · pantry has ' + amt(l.haveG) + '' : '') +
       '</span>' : '') + '</span>' +
     (f ? '<span class="conf ' + f.confidence + '">' + f.confidence.toUpperCase() + '</span>' : '') +
     '</label>';
@@ -7355,7 +7348,7 @@ function groceryRow(weekId, l, guard) {
   }
   if (l.checked && l.foodId) {
     h += '<button class="btn sm" data-act="groceryStock" data-id="' + esc(key) + '" style="margin:.1rem 0 .4rem 2.2rem">' +
-      'Put ' + num(l.needG) + ' g in the pantry</button>';
+      'Put ' + amt(l.needG) + ' in the pantry</button>';
   }
   return h + '</div>';
 }
@@ -7394,8 +7387,8 @@ function viewPantrySection(weekId) {
   for (const id of ids) {
     const have = pantryGrams(id), want = need[id] || 0;
     h += '<tr><td>' + esc(S.foods[id].name) +
-      (want > have ? '<br><span class="sub warn">short ' + num(want - have) + ' g</span>' : '') +
-      '</td><td>' + num(have) + ' g</td><td>' + (want > 0 ? num(want) + ' g' : '—') + '</td></tr>';
+      (want > have ? '<br><span class="sub warn">short ' + amt(want - have) + '</span>' : '') +
+      '</td><td>' + amt(have) + '</td><td>' + (want > 0 ? amt(want) + '' : '—') + '</td></tr>';
   }
   h += '</tbody></table></div>';
   return h;
@@ -7403,7 +7396,7 @@ function viewPantrySection(weekId) {
 
 /* ---------- thaw panel ---------- */
 function thawAmount(row) {
-  if (row.grams > 0) return num(row.grams) + " g";
+  if (row.grams > 0) return amt(row.grams) + "";
   return R1(row.servings) + " serving" + (Math.abs(row.servings - 1) < 0.01 ? "" : "s");
 }
 function viewThawPanel(weekId) {
@@ -7460,7 +7453,7 @@ function viewBatchPanel(weekId) {
       '<label class="muted" for="bm_' + r.id + '" style="font-size:.8125rem">Cook at ×</label>' +
       '<input id="bm_' + r.id + '" class="multin num" type="number" inputmode="decimal" min="0" step="0.25" value="' + b.chosen + '" ' +
       'data-act="batchMult" data-id="' + r.id + '" aria-label="Multiplier for ' + esc(r.name) + '">' +
-      '<span class="grow sub num right">needs ×' + R1(b.required * 100) / 100 + (yieldG ? ' · yields ' + num(yieldG) + ' g' : '') + '</span></div>';
+      '<span class="grow sub num right">needs ×' + R1(b.required * 100) / 100 + (yieldG ? ' · yields ' + amt(yieldG) + '' : '') + '</span></div>';
 
     if (b.freezeWarn) {
       h += '<div class="safety" style="margin-top:.5rem"><b>' + esc(r.name) + ' does not freeze.</b> ' +
@@ -7472,7 +7465,7 @@ function viewBatchPanel(weekId) {
       'Raw ingredients at ×' + b.chosen + '</summary>' +
       '<table class="mono-table" style="margin-top:.4rem"><tbody>' +
       batchIngredients(r, b.chosen).map(x =>
-        '<tr><td>' + esc(x.name) + (x.note ? ' <span class="muted">· ' + esc(x.note) + '</span>' : '') + '</td><td>' + num(x.grams) + ' g</td></tr>').join("") +
+        '<tr><td>' + esc(x.name) + (x.note ? ' <span class="muted">· ' + esc(x.note) + '</span>' : '') + '</td><td>' + amt(x.grams) + '</td></tr>').join("") +
       '</tbody></table></details></div>';
   }
   h += '<p class="muted" style="font-size:.8125rem;margin:.5rem 0 0">Servings needed is computed from this week&rsquo;s assignments across both profiles. ' +
@@ -7567,7 +7560,7 @@ function prepTitle(dates) {
   return dates.length === 1 ? fmtDate(dates[0]) : fmtDate(dates[0]) + " – " + fmtDate(dates[dates.length - 1]) + " (" + dates.length + " days)";
 }
 function prepKeepLine(x) {
-  const g = x.gPer ? " (" + num(x.laterServings * x.gPer) + " g)" : "";
+  const g = x.gPer ? " (" + amt(x.laterServings * x.gPer) + ")" : "";
   const when = x.later.map(fmtDate).join(", ");
   return x.noFreeze
     ? "Does not freeze and holds " + x.holdsDays + " days in the fridge. The " + R1(x.laterServings) + " servings" + g + " for " + when + " need a second cook."
@@ -7579,27 +7572,27 @@ function prepText(dates, pl) {
   out.push("COOK");
   if (!pl.recipes.length) out.push("  No recipes planned for these days.");
   for (const x of pl.recipes) {
-    out.push("  [ ] " + x.recipe.name + " — cook ×" + x.cookAt + (x.yieldG ? " (yields " + num(x.yieldG) + " g)" : "") +
+    out.push("  [ ] " + x.recipe.name + " — cook ×" + x.cookAt + (x.yieldG ? " (yields " + amt(x.yieldG) + ")" : "") +
       " · " + R1(x.servings) + " servings: " + Object.keys(x.byProfile).map(id => pn(id) + " " + R1(x.byProfile[id]) +
-      (x.gPer ? " (" + num(x.byProfile[id] * x.gPer) + " g)" : "")).join(", "));
-    for (const g of x.ingredients) out.push("        " + g.name + " " + num(g.grams) + " g" + (g.note ? " · " + g.note : ""));
+      (x.gPer ? " (" + amt(x.byProfile[id] * x.gPer) + ")" : "")).join(", "));
+    for (const g of x.ingredients) out.push("        " + g.name + " " + amt(g.grams) + "" + (g.note ? " · " + g.note : ""));
     if (x.freeze || x.noFreeze) out.push("        " + prepKeepLine(x));
   }
   const plain = pl.foods.filter(f => f.cookFrom), ready = pl.foods.filter(f => !f.cookFrom);
   if (plain.length) {
     out.push("", "ALSO COOK (plain)");
-    for (const f of plain) out.push("  [ ] " + S.foods[f.foodId].name + " " + num(f.grams) + " g — from " + num(f.cookFrom.grams) + " g " + f.cookFrom.name);
+    for (const f of plain) out.push("  [ ] " + S.foods[f.foodId].name + " " + amt(f.grams) + " — from " + amt(f.cookFrom.grams) + " " + f.cookFrom.name);
   }
   if (ready.length) {
     out.push("", "PORTION OUT (no cooking)");
-    for (const f of ready) out.push("  [ ] " + S.foods[f.foodId].name + " " + num(f.grams) + " g");
+    for (const f of ready) out.push("  [ ] " + S.foods[f.foodId].name + " " + amt(f.grams) + "");
   }
   const toBuy = pl.buy.filter(l => l.needG > 0.5);
   out.push("", "STILL TO BUY");
   if (!toBuy.length) out.push("  Nothing — it is all in the house.");
-  for (const l of toBuy) out.push("  [ ] " + l.name + " — " + num(l.needG) + " g" + (l.purchaseUnit ? "   (" + l.purchaseUnit + ")" : ""));
+  for (const l of toBuy) out.push("  [ ] " + l.name + " — " + amt(l.needG) + "" + (l.purchaseUnit ? "   (" + l.purchaseUnit + ")" : ""));
   out.push("", "RAW TOTAL TO HAVE ON HAND");
-  for (const l of pl.buy) out.push("  " + l.name + " — " + num(l.rawG) + " g" + (l.haveG > 0 ? " (in the house " + num(l.haveG) + " g)" : ""));
+  for (const l of pl.buy) out.push("  " + l.name + " — " + amt(l.rawG) + "" + (l.haveG > 0 ? " (in the house " + amt(l.haveG) + ")" : ""));
   if (pl.empty.length) out.push("", "No meals planned yet: " + pl.empty.map(fmtDate).join(", "));
   out.push("", "Built on this device. Nothing about it left the phone.");
   return out.join("\n");
@@ -7652,36 +7645,36 @@ function viewPrep() {
   if (!pl.recipes.length) h += '<p class="muted" style="margin:.5rem 0 0">No recipes in these days — only loose foods below.</p>';
   for (const x of pl.recipes) {
     h += '<div class="batch"><div class="row"><span class="grow"><b>' + esc(x.recipe.name) + '</b><br>' +
-      '<span class="sub num">Cook ×' + x.cookAt + (x.yieldG ? ' · yields ' + num(x.yieldG) + ' g' : '') + ' · ' + R1(x.servings) + ' servings' + (x.spare >= 0.25 ? ' · ' + R1(x.spare) + ' spare' : '') + '</span><br>' +
+      '<span class="sub num">Cook ×' + x.cookAt + (x.yieldG ? ' · yields ' + amt(x.yieldG) + '' : '') + ' · ' + R1(x.servings) + ' servings' + (x.spare >= 0.25 ? ' · ' + R1(x.spare) + ' spare' : '') + '</span><br>' +
       '<span class="sub num">' + Object.keys(x.byProfile).map(id => esc(pn(id)) + ' ' + R1(x.byProfile[id]) +
-        (x.gPer ? ' (' + num(x.byProfile[id] * x.gPer) + ' g)' : '')).join(' + ') + '</span></span></div>';
+        (x.gPer ? ' (' + amt(x.byProfile[id] * x.gPer) + ')' : '')).join(' + ') + '</span></span></div>';
     if (x.freeze || x.noFreeze) h += '<div class="safety num" style="margin-top:.5rem">' + esc(prepKeepLine(x)) + '</div>';
     h += '<details style="margin-top:.4rem"><summary class="btn sm" style="display:block;min-height:48px;line-height:2">Raw ingredients at ×' + x.cookAt + '</summary>' +
       '<table class="mono-table" style="margin-top:.4rem"><tbody>' + x.ingredients.map(g =>
-        '<tr><td>' + esc(g.name) + (g.note ? ' <span class="muted">· ' + esc(g.note) + '</span>' : '') + '</td><td>' + num(g.grams) + ' g</td></tr>').join("") +
+        '<tr><td>' + esc(g.name) + (g.note ? ' <span class="muted">· ' + esc(g.note) + '</span>' : '') + '</td><td>' + amt(g.grams) + '</td></tr>').join("") +
       '</tbody></table></details></div>';
   }
   h += '</div>';
   const plain = pl.foods.filter(f => f.cookFrom), ready = pl.foods.filter(f => !f.cookFrom);
   if (plain.length) {
     h += '<div class="card" style="margin-top:.6rem"><div class="eyebrow">Also cook — plain</div><table class="mono-table" style="margin-top:.4rem"><tbody>' +
-      plain.map(f => '<tr><td>' + esc(S.foods[f.foodId].name) + ' <span class="muted">· from ' + num(f.cookFrom.grams) + ' g ' + esc(f.cookFrom.name) +
-        '</span></td><td style="white-space:nowrap">' + num(f.grams) + ' g</td></tr>').join("") + '</tbody></table></div>';
+      plain.map(f => '<tr><td>' + esc(S.foods[f.foodId].name) + ' <span class="muted">· from ' + amt(f.cookFrom.grams) + ' ' + esc(f.cookFrom.name) +
+        '</span></td><td style="white-space:nowrap">' + amt(f.grams) + '</td></tr>').join("") + '</tbody></table></div>';
   }
   if (ready.length) {
     h += '<div class="card" style="margin-top:.6rem"><div class="eyebrow">Portion out — no cooking</div><table class="mono-table" style="margin-top:.4rem"><tbody>' +
-      ready.map(f => '<tr><td>' + esc(S.foods[f.foodId].name) + '</td><td>' + num(f.grams) + ' g</td></tr>').join("") + '</tbody></table></div>';
+      ready.map(f => '<tr><td>' + esc(S.foods[f.foodId].name) + '</td><td>' + amt(f.grams) + '</td></tr>').join("") + '</tbody></table></div>';
   }
   const toBuy = pl.buy.filter(l => l.needG > 0.5), covered = pl.buy.filter(l => !(l.needG > 0.5));
   h += '<div class="card" style="margin-top:.6rem"><div class="eyebrow">Step 4 — still to buy</div>';
   if (!toBuy.length) h += '<p style="margin:.5rem 0 0">Nothing. Everything these days need is in the house.</p>';
   else h += '<table class="mono-table" style="margin-top:.4rem"><tbody>' + toBuy.map(l =>
     '<tr><td>' + esc(l.name) + (l.purchaseUnit ? '<br><span class="muted num">' + esc(l.purchaseUnit) + '</span>' : '') +
-    (l.haveG > 0 ? '<br><span class="muted num">have ' + num(l.haveG) + ' g of ' + num(l.rawG) + ' g</span>' : '') +
-    '</td><td style="white-space:nowrap">' + num(l.needG) + ' g</td></tr>').join("") + '</tbody></table>';
+    (l.haveG > 0 ? '<br><span class="muted num">have ' + amt(l.haveG) + ' of ' + amt(l.rawG) + '</span>' : '') +
+    '</td><td style="white-space:nowrap">' + amt(l.needG) + '</td></tr>').join("") + '</tbody></table>';
   h += '</div>';
   if (covered.length) h += '<div class="card" style="margin-top:.6rem"><div class="eyebrow">Already in the house — uses</div><table class="mono-table" style="margin-top:.4rem"><tbody>' +
-    covered.map(l => '<tr><td>' + esc(l.name) + '<br><span class="muted num">have ' + num(l.haveG) + ' g</span></td><td style="white-space:nowrap">' + num(l.rawG) + ' g</td></tr>').join("") + '</tbody></table></div>';
+    covered.map(l => '<tr><td>' + esc(l.name) + '<br><span class="muted num">have ' + amt(l.haveG) + '</span></td><td style="white-space:nowrap">' + amt(l.rawG) + '</td></tr>').join("") + '</tbody></table></div>';
   h += '<div class="card" style="margin-top:.6rem">' +
     '<p class="muted" style="font-size:.8125rem;margin:.5rem 0 0">Recipes are cooked at the next half batch above what the days need; anything over is shown as spare. Cooked forms are counted as the raw food you buy.</p></div>';
   h += '<button class="btn full tall" data-act="prepDownload" style="margin-top:.6rem">⤓ Download this prep list (text)</button>' +
@@ -7860,7 +7853,7 @@ function sheetGenerate(result) {
       const r = resolveItem(row.item);
       h += '<div class="item"><span class="grow"><span class="nm">' + esc(row.slotName) + ' — ' + esc(row.name) +
         (row.topUp ? ' <span class="fd">(added to reach the day&rsquo;s target)</span>' : '') + '</span><br>' +
-        '<span class="sub num">' + (row.item.servings != null ? R1(row.item.servings) + ' serving' + (row.item.servings === 1 ? '' : 's') : R(row.item.grams) + ' g') +
+        '<span class="sub num">' + (row.item.servings != null ? R1(row.item.servings) + ' serving' + (row.item.servings === 1 ? '' : 's') : amt(row.item.grams) + '') +
         (r ? ' · ' + R(r.macros.kcal) + ' kcal · ' + R1(r.macros.p) + ' g P' : '') + '</span></span>' +
         (r ? '<span class="conf ' + r.confidence + '">' + r.confidence.toUpperCase() + '</span>' : '') + '</div>';
     }
@@ -8012,7 +8005,7 @@ function sheetSlot(slotId) {
     h += '<div class="eyebrow">Logged</div><div style="margin-top:.5rem">';
     for (const e of entries) {
       h += '<div class="item"><span class="grow"><span class="nm">' + esc(e.name) + '</span><br><span class="sub num">' +
-        (e.grams != null ? R(e.grams) + " g · " : "") + R(e.macros.kcal) + ' kcal</span></span>' +
+        (e.grams != null ? amt(e.grams) + " · " : "") + R(e.macros.kcal) + ' kcal</span></span>' +
         '<button class="btn sm danger" data-act="unlog" data-id="' + e.id + '">Remove</button></div>';
     }
     h += '</div><div class="rule"></div>';
@@ -8033,8 +8026,8 @@ function sheetSlot(slotId) {
     if (!r) return;
     h += '<div class="field"><label for="pl' + i + '">' + esc(r.name) + '</label>' +
       '<div class="row"><input class="grow" id="pl' + i + '" type="number" inputmode="decimal" step="' + (it.servings != null ? "0.25" : "1") + '" ' +
-      'value="' + (it.servings != null ? it.servings : R(it.grams || 0)) + '" data-plidx="' + i + '" data-act="plInput">' +
-      '<span class="muted num" style="width:5rem;text-align:right">' + (it.servings != null ? "servings" : "g") + '</span></div></div>';
+      'value="' + (it.servings != null ? it.servings : fVal(it.grams || 0)) + '" data-plidx="' + i + '" data-act="plInput">' +
+      '<span class="muted num" style="width:5rem;text-align:right">' + (it.servings != null ? "servings" : fUnit()) + '</span></div></div>';
   });
   h += '</div><div class="rule"></div><div class="row"><span class="grow eyebrow">Total</span><span class="num" id="plTotal"></span></div>' +
     '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="logPlanned">Log ' + esc(s.name) + '</button>' + addBtn;
@@ -8067,7 +8060,7 @@ function sheetCell(dateStr, slotId, pid) {
       if (!r) return;
       addTo(tot, r.macros); confs.push(r.confidence);
       h += '<div class="item"><span class="grow"><span class="nm">' + (r.confidence !== "verified" ? "~ " : "") + esc(r.name) + '</span><br>' +
-        '<span class="sub num">' + (r.grams != null ? R(r.grams) + " g · " : "") + R(r.macros.kcal) + ' kcal · ' + R1(r.macros.p) + ' g P</span></span>' +
+        '<span class="sub num">' + (r.grams != null ? amt(r.grams) + " · " : "") + R(r.macros.kcal) + ' kcal · ' + R1(r.macros.p) + ' g P</span></span>' +
         '<span class="conf ' + r.confidence + '">' + r.confidence.toUpperCase() + '</span>' +
         '<button class="btn sm danger" data-act="cellDel" data-i="' + i + '" aria-label="Remove ' + esc(r.name) + ' from this slot">Remove</button></div>';
     });
@@ -8139,14 +8132,14 @@ function sheetCellAmount(cell, src, id, unit, amount) {
   if (canGrams && canServ) {
     h += '<div class="wrap" style="margin-bottom:.5rem">' +
       '<button class="chipbtn" data-act="cellUnit" data-u="servings" aria-pressed="' + (unit === "servings") + '">Servings</button>' +
-      '<button class="chipbtn" data-act="cellUnit" data-u="grams" aria-pressed="' + (unit === "grams") + '">Grams</button></div>';
+      '<button class="chipbtn" data-act="cellUnit" data-u="grams" aria-pressed="' + (unit === "grams") + '">' + (foodOz() ? "Ounces" : "Grams") + '</button></div>';
   }
-  h += '<div class="field"><label for="caAmt">' + (unit === "servings" ? "Servings" : "Grams") + '</label>' +
-    '<input id="caAmt" type="number" inputmode="decimal" min="0" step="' + (unit === "servings" ? "0.25" : "1") + '" value="' + amount + '" data-act="cellAmt"></div>';
+  h += '<div class="field"><label for="caAmt">' + (unit === "servings" ? "Servings" : (foodOz() ? "Ounces" : "Grams")) + '</label>' +
+    '<input id="caAmt" type="number" inputmode="decimal" min="0" step="' + (unit === "servings" ? "0.25" : (foodOz() ? "0.1" : "1")) + '" value="' + (unit === "servings" ? amount : fVal(amount)) + '" data-act="cellAmt"></div>';
 
   const hints = (src === "food" ? o.portionHints : []) || [];
   if (unit === "grams" && hints.length) h += '<div class="wrap" style="margin-top:.5rem">' +
-    hints.map(x => '<button class="chipbtn" data-act="cellHint" data-g="' + x.grams + '">' + esc(x.label) + ' · ' + x.grams + ' g</button>').join("") + '</div>';
+    hints.map(x => '<button class="chipbtn" data-act="cellHint" data-g="' + x.grams + '">' + esc(x.label) + ' · ' + amt(x.grams) + '</button>').join("") + '</div>';
 
   h += '<div class="rule"></div><div class="row"><span class="grow eyebrow">This assignment</span><span class="num" id="caTotal"></span></div>' +
     '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="cellSave">Add to ' + esc(s.name) + '</button>';
@@ -8166,7 +8159,7 @@ function updateCellTotal() {
 }
 
 /* ---------- food pick sheet ---------- */
-const HAND = [{ label: "Cupped hand ~40 g", grams: 40 }, { label: "Palm ~85 g", grams: 85 }, { label: "Fist ~150 g", grams: 150 }, { label: "Two fists ~300 g", grams: 300 }];
+const HAND = [{ label: "Cupped hand", grams: 40 }, { label: "Palm", grams: 85 }, { label: "Fist", grams: 150 }, { label: "Two fists", grams: 300 }];
 function sheetPick(src, id) {
   const p = profile();
   const o = src === "food" ? S.foods[id] : S.recipes[id];
@@ -8182,18 +8175,18 @@ function sheetPick(src, id) {
     p.slots.map(s => '<option value="' + s.id + '"' + (s.id === (currentSlotId(p, UI.date) || p.slots[0].id) ? " selected" : "") + '>' + esc(s.name) + '</option>').join("") +
     '</select></div>';
 
-  h += '<div class="field"><label for="pkAmt">' + (byServing ? "Servings" : "Grams") + '</label>' +
-    '<input id="pkAmt" type="number" inputmode="decimal" step="' + (byServing ? "0.25" : "1") + '" value="' + (byServing ? 1 : 100) + '" data-act="pkAmt"></div>';
+  h += '<div class="field"><label for="pkAmt">' + (byServing ? "Servings" : (foodOz() ? "Ounces" : "Grams")) + '</label>' +
+    '<input id="pkAmt" type="number" inputmode="decimal" step="' + (byServing ? "0.25" : (foodOz() ? "0.1" : "1")) + '" value="' + (byServing ? 1 : (foodOz() ? 4 : 100)) + '" data-act="pkAmt"></div>';
 
   const hints = (src === "food" ? o.portionHints : []) || [];
   if (hints.length) h += '<div class="wrap" style="margin-top:.5rem">' +
-    hints.map(x => '<button class="chipbtn" data-act="pkSet" data-g="' + x.grams + '">' + esc(x.label) + ' · ' + x.grams + ' g</button>').join("") + '</div>';
+    hints.map(x => '<button class="chipbtn" data-act="pkSet" data-g="' + x.grams + '">' + esc(x.label) + ' · ' + amt(x.grams) + '</button>').join("") + '</div>';
 
   if (!byServing) {
     h += '<div class="rule"></div><button class="chipbtn" data-act="pkEstimate" aria-pressed="' + UI.estimate + '">Estimate mode — no scale</button>';
     if (UI.estimate) {
       h += '<p class="muted" style="font-size:.875rem;margin:.5rem 0 .3rem">Logs at the midpoint and flags the entry <b>estimated ±25%</b>. A rough number beats a missing one.</p>' +
-        '<div class="wrap">' + HAND.map(x => '<button class="chipbtn" data-act="pkEst" data-g="' + x.grams + '">' + esc(x.label) + '</button>').join("") + '</div>';
+        '<div class="wrap">' + HAND.map(x => '<button class="chipbtn" data-act="pkEst" data-g="' + x.grams + '">' + esc(x.label) + ' ~' + amt(x.grams) + '</button>').join("") + '</div>';
     }
   }
 
@@ -8211,7 +8204,7 @@ function sheetPick(src, id) {
     const fav = (S.favorites[p.id] || []).includes(id);
     h += '<div style="height:.5rem"></div><button class="btn full" data-act="fav" data-id="' + id + '">' + (fav ? "★ Remove from favorites" : "☆ Add to favorites") + '</button>';
   }
-  openSheet(h, { pick: { src, id, byServing, amount: byServing ? 1 : 100, estimated: false } });
+  openSheet(h, { pick: { src, id, byServing, amount: byServing ? 1 : (foodOz() ? fGrams(4) : 100), estimated: false } });
   updatePickTotal();
 }
 function updatePickTotal() {
@@ -8230,7 +8223,7 @@ function sheetGroceryAdd() {
   h += '<div class="field"><label for="gaFood">From the food library</label><select id="gaFood">' +
     foods.map(f => '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>').join("") +
     '</select></div>' +
-    numField("gaGrams", "Grams to buy", "") +
+    numField("gaGrams", (foodOz() ? "Ounces" : "Grams") + " to buy", "") +
     '<button class="btn primary full tall" data-act="groceryAddFood" style="margin-top:.5rem">Add it</button>' +
     '<div class="rule"></div>' +
     '<div class="field"><label for="gaText">Or just type it</label><input id="gaText" placeholder="Bottled water, paper towels, …"></div>' +
@@ -8294,7 +8287,7 @@ function recipeHTML(r, existing) {
       Object.values(S.foods).sort((a, b) => a.name.localeCompare(b.name)).map(f =>
         '<option value="' + f.id + '"' + (f.id === ing.foodId ? " selected" : "") + '>' + esc(f.name) + '</option>').join("") +
       '</select>' +
-      '<input type="number" inputmode="numeric" step="1" value="' + ing.rawGrams + '" data-act="rcIng" data-i="' + i + '" data-k="rawGrams" aria-label="Grams for ingredient ' + (i + 1) + '">' +
+      '<input type="text" inputmode="decimal" value="' + fVal(ing.rawGrams) + '" data-act="rcIng" data-i="' + i + '" data-k="rawGrams" aria-label="' + (foodOz() ? "Ounces" : "Grams") + ' for ingredient ' + (i + 1) + '">' +
       '<button class="btn sm danger" data-act="rcDelIng" data-i="' + i + '" aria-label="Remove ingredient ' + (i + 1) + '">✕</button></div>';
   });
   h += '</div><button class="btn full" data-act="rcAddIng">＋ Add ingredient</button>';
@@ -8317,12 +8310,12 @@ function recipeHTML(r, existing) {
 
   h += '<div class="rule"></div><div class="eyebrow">Cooked weight</div>' +
     '<div class="two" style="margin-top:.5rem">' +
-    '<div class="field"><label for="rcExp">Expected g</label><input id="rcExp" type="number" inputmode="numeric" value="' + (r.expectedCookedG ?? "") + '" data-act="rcField" data-k="expectedCookedG"></div>' +
-    '<div class="field"><label for="rcAct">I weighed the batch</label><input id="rcAct" type="number" inputmode="numeric" value="' + (r.actualCookedG ?? "") + '" data-act="rcField" data-k="actualCookedG" placeholder="actual g"></div></div>';
+    '<div class="field"><label for="rcExp">Expected ' + fUnit() + '</label><input id="rcExp" type="text" inputmode="decimal" value="' + fVal(r.expectedCookedG) + '" data-act="rcField" data-k="expectedCookedG"></div>' +
+    '<div class="field"><label for="rcAct">I weighed the batch</label><input id="rcAct" type="text" inputmode="decimal" value="' + fVal(r.actualCookedG) + '" data-act="rcField" data-k="actualCookedG" placeholder="actual ' + fUnit() + '"></div></div>';
   if (r.actualCookedG && r.expectedCookedG) {
     const drift = 100 * (r.actualCookedG - r.expectedCookedG) / r.expectedCookedG;
     h += '<p class="muted num" style="font-size:.875rem;margin:.3rem 0 0">' + (drift >= 0 ? "+" : "") + R1(drift) + '% vs expected · ' +
-      R1(c.batch.kcal / r.actualCookedG) + ' kcal per g</p>';
+      R(c.batch.kcal / fVal(r.actualCookedG) * (foodOz() ? 1 : 100)) / (foodOz() ? 1 : 100) + ' kcal per ' + fUnit() + '</p>';
   }
 
   h += '<div class="rule"></div><div class="eyebrow">Macros</div>' +
@@ -8367,12 +8360,13 @@ function redrawRecipeSheet() {
   const active = document.activeElement;
   const key = active ? (active.id || (active.dataset.i != null ? "ing" + active.dataset.i + active.dataset.k : "")) : "";
   const pos = active && active.setSelectionRange ? active.selectionStart : null;
+  const typed = active && active.tagName === "INPUT" && active.type !== "checkbox" ? active.value : null;
   sheet.innerHTML = recipeHTML(st.recipe, st.existing);
   if (key) {
     const back = key.startsWith("ing")
       ? document.querySelector('[data-act="rcIng"][data-i="' + active.dataset.i + '"][data-k="' + active.dataset.k + '"]')
       : el(key);
-    if (back) { back.focus(); if (pos != null && back.setSelectionRange && back.type !== "number") back.setSelectionRange(pos, pos); }
+    if (back) { if (typed != null) back.value = typed; back.focus(); if (pos != null && back.setSelectionRange && back.type !== "number") back.setSelectionRange(pos, pos); }
   }
 }
 
@@ -8554,6 +8548,16 @@ const ACTS = {
     if (!confirm("End the program on " + p.name + "'s profile? Every logged session is kept.")) return;
     endEnrollment(p.id, "ended"); closeSheet(); render(); toast("Program ended. Sessions kept.");
   },
+  progStartNext() {
+    const p = profile(), today = isoDate(), nx = nextWorkout(p.id, today);
+    if (!nx) return;
+    const r = shiftSchedule(p.id, nx.ordinal, today);
+    /* A day logged ahead can block the move: open the planned day instead. */
+    UI.date = r.ok ? today : nx.date;
+    if (!r.ok) toast(r.why);
+    sessionForDay(p.id, UI.date);
+    ACTS.progStart();
+  },
   progStart() {
     const p = profile();
     const s = sessionForDay(p.id, UI.date);
@@ -8570,13 +8574,6 @@ const ACTS = {
     closeSheet(); render(); toast("Marked completed. Nothing about it was invented.");
   },
   cycleDate(t) { const r = setRowDate(profile().id, +t.dataset.o, t.value); if (!r.ok) { alert(r.why); return; } render(); },
-  shiftSheet(t) { sheetShift(+t.dataset.o); },
-  shiftDo(t) {
-    const r = shiftSchedule(profile().id, +t.dataset.o, isoDate());
-    if (!r.ok) { alert(r.why); return; }
-    closeSheet(); render(); toast(r.moved + " day" + (r.moved === 1 ? "" : "s") + " moved");
-  },
-  shiftKeep(t) { const e = activeEnrollment(profile().id); if (e) { e.keep = e.keep || {}; e.keep["shift:" + t.dataset.o] = isoDate(); save(); } closeSheet(); render(); },
   reviewSheet() { sheetReview(); },
   cycleContinue() {
     const p = profile(), n = el("rvStart");
@@ -8952,8 +8949,8 @@ const ACTS = {
   },
   groceryAddOpen() { sheetGroceryAdd(); },
   groceryAddFood() {
-    const fid = el("gaFood").value, grams = parseFloat(el("gaGrams").value);
-    if (!(grams > 0)) { alert("How many grams? A hand-added food needs an amount."); return; }
+    const fid = el("gaFood").value, grams = fGrams(parseFloat(el("gaGrams").value));
+    if (!(grams > 0)) { alert("How much? A hand-added food needs an amount."); return; }
     const wid = UI.weekStart || (UI.weekStart = weekIdOf(UI.date));
     const l = addManualFood(wid, fid, grams);
     if (!l) return;
@@ -9075,8 +9072,8 @@ const ACTS = {
   },
   cellPick(t) { sheetCellAmount(sheetState.cell, t.dataset.src, t.dataset.id); },
   cellUnit(t) { const a = sheetState.add; sheetCellAmount(sheetState.cell, a.src, a.id, t.dataset.u, null); },
-  cellAmt(t) { sheetState.add.amount = parseFloat(t.value) || 0; updateCellTotal(); },
-  cellHint(t) { sheetState.add.amount = +t.dataset.g; el("caAmt").value = t.dataset.g; updateCellTotal(); },
+  cellAmt(t) { const v = parseFloat(t.value) || 0; sheetState.add.amount = sheetState.add.unit === "servings" ? v : fGrams(v); updateCellTotal(); },
+  cellHint(t) { sheetState.add.amount = +t.dataset.g; el("caAmt").value = fVal(+t.dataset.g); updateCellTotal(); },
   cellSave() {
     const c = sheetState.cell, a = sheetState.add;
     if (!(a.amount > 0)) { alert("Give it an amount above zero."); return; }
@@ -9117,7 +9114,7 @@ const ACTS = {
   plInput(t) {
     const i = +t.dataset.plidx, v = parseFloat(t.value) || 0;
     const it = sheetState.items[i];
-    if (it.servings != null) it.servings = v; else it.grams = v;
+    if (it.servings != null) it.servings = v; else it.grams = fGrams(v);
     updatePlannedTotal();
   },
   logPlanned() {
@@ -9138,10 +9135,10 @@ const ACTS = {
 
   search(t) { UI.search = t.value; const app = el("app"); const pos = t.selectionStart; render(); const q = el(t.id); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { } } },
   pick(t) { sheetPick(t.dataset.src, t.dataset.id); },
-  pkAmt(t) { sheetState.pick.amount = parseFloat(t.value) || 0; updatePickTotal(); },
-  pkSet(t) { sheetState.pick.amount = +t.dataset.g; sheetState.pick.estimated = false; el("pkAmt").value = t.dataset.g; updatePickTotal(); },
+  pkAmt(t) { const v = parseFloat(t.value) || 0; sheetState.pick.amount = sheetState.pick.byServing ? v : fGrams(v); updatePickTotal(); },
+  pkSet(t) { sheetState.pick.amount = +t.dataset.g; sheetState.pick.estimated = false; el("pkAmt").value = fVal(+t.dataset.g); updatePickTotal(); },
   pkEstimate() { UI.estimate = !UI.estimate; const pk = sheetState.pick; sheetPick(pk.src, pk.id); },
-  pkEst(t) { sheetState.pick.amount = +t.dataset.g; sheetState.pick.estimated = true; el("pkAmt").value = t.dataset.g; updatePickTotal(); },
+  pkEst(t) { sheetState.pick.amount = +t.dataset.g; sheetState.pick.estimated = true; el("pkAmt").value = fVal(+t.dataset.g); updatePickTotal(); },
   pkLog() {
     const pk = sheetState.pick;
     const slotId = el("pkSlot").value;
@@ -9198,13 +9195,14 @@ const ACTS = {
     const r = sheetState.recipe, k = t.dataset.k;
     if (k === "methodText") { r.method = t.value.split("\n").map(s => s.trim()).filter(Boolean); return; }
     if (k === "name") { r.name = t.value; return; }
-    const v = t.value.trim() === "" ? null : +t.value;
+    let v = t.value.trim() === "" || isNaN(+t.value) ? null : +t.value;
+    if (v != null && (k === "actualCookedG" || k === "expectedCookedG")) v = fGrams(v);
     r[k] = v;
     if (k === "actualCookedG" || k === "expectedCookedG" || k === "servings") redrawRecipeSheet();
   },
   rcIng(t) {
     const r = sheetState.recipe, i = +t.dataset.i, k = t.dataset.k;
-    r.ingredients[i][k] = k === "rawGrams" ? (+t.value || 0) : t.value;
+    r.ingredients[i][k] = k === "rawGrams" ? fGrams(+t.value || 0) : t.value;
     redrawRecipeSheet();
   },
   rcAddIng() {
