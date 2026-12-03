@@ -3300,7 +3300,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":130,"date":"2026-12-03","id":"b615eb37e301"};
+const BUILD = {"n":134,"date":"2026-12-03","id":"5b28af432331"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -4141,6 +4141,7 @@ function viewProgramDash(p, enr) {
     h += '<p class="muted" style="margin:.6rem 0 0;font-size:.9375rem">' + esc(fmtDate(UI.date)) + ' is outside the program dates. Log anything you did with Start a session below.</p>' +
       '<div style="height:.6rem"></div><button class="btn full" data-act="sessionStart">Start a session</button>';
   }
+  if (UI.date === today && canPickWorkout(p.id, today)) h += pickButton();
   if (p.isMinor) h += '<p class="dense" style="margin:.6rem 0 0">Technique first. A supervising adult is with you for every lift, and the weight is yours alone — nobody else&rsquo;s numbers apply.</p>';
   h += '</div>';
   /* this cycle: the five lifting days of the week the next workout is in */
@@ -4217,6 +4218,7 @@ function viewProgramSession(p, s, enr) {
     const first = s.entries.find(e => !e.done && (e.target || e.locked));
     UI.exOpen = first ? first.exercise : null;
   }
+  if (d === isoDate() && canPickWorkout(p.id, d)) h += pickButton();
   h += '</div>';
   let prevHeavy = false;
   s.entries.forEach((e, i) => {
@@ -4440,6 +4442,14 @@ function sheetFinish() {
   h += '<p style="font-size:.9375rem;margin:.2rem 0 .6rem">Sets you did not mark stay unmarked. Nothing is filled in for you, and you can reopen the session any time.</p>';
   h += '<button class="btn primary full tall" data-act="sessionFinish">Finish workout</button><div style="height:.5rem"></div><button class="btn full" data-act="closeSheet">Keep going</button>';
   openSheet(h);
+}
+function pickButton() { return '<div style="height:.5rem"></div><button class="btn full" data-act="pickSheet">Do a different workout</button>'; }
+function sheetPickWorkout() {
+  const p = profile(), enr = activeEnrollment(p.id), t = programOf(enr.templateKey);
+  let h = sheetHead("Which workout today?", "The one you skip comes next. Nothing is dropped.") + '<div class="stack" style="margin-top:.6rem">';
+  for (const r of pickableDays(p.id, isoDate()))
+    h += '<button class="btn full tall" data-act="pickDo" data-o="' + r.ordinal + '">' + esc(r.name) + (t.days[r.dayKey].sub ? ' · ' + esc(t.days[r.dayKey].sub) : '') + '</button>';
+  openSheet(h + '</div>');
 }
 function sheetCycle(ordinal) {
   const p = profile(), enr = activeEnrollment(p.id);
@@ -5800,6 +5810,55 @@ function shiftSchedule(pid, ordinal, toDate) {
   e.schedule.sort((a, b) => a.ordinal - b.ordinal);
   save();
   return { ok: true, moved: moving.length, delta };
+}
+/* LL-665: he does a different workout today (sore, a busy rack). The picked
+   one takes the next slot and the ones it jumped each move back one lifting
+   slot, so nothing is dropped. A day with sets logged is never moved. */
+const sessionHasWork = s => (s.entries || []).some(e => (e.sets || []).length || e.minutes);
+function pickableDays(pid, today) {
+  const nx = nextWorkout(pid, today);
+  if (!nx) return [];
+  const seen = { [nx.dayKey]: true };
+  return scheduleFor(pid, today).filter(r => {
+    if (r.ordinal <= nx.ordinal || r.kind !== "lift" || r.status === "done" || r.status === "unrecorded" || seen[r.dayKey]) return false;
+    return (seen[r.dayKey] = true);
+  });
+}
+function canPickWorkout(pid, today) {
+  const s = sessionOn(pid, today);
+  if (s && (s.finishedAt || (s.templateRef && sessionHasWork(s)))) return false;
+  return pickableDays(pid, today).length > 0;
+}
+function pickWorkout(pid, ordinal, today) {
+  const e = activeEnrollment(pid);
+  const nx = e && nextWorkout(pid, today);
+  if (!nx || !pickableDays(pid, today).some(r => r.ordinal === ordinal)) return { ok: false, why: "That workout is not available." };
+  if (!canPickWorkout(pid, today)) return { ok: false, why: "Sets are already logged today. Finish that workout first." };
+  const rows = e.schedule.filter(r => r.ordinal >= nx.ordinal && r.ordinal <= ordinal && !rowResolved(pid, r) && tmplDay(e, r.dayKey).kind === "lift");
+  const open = rows.map(r => sessionForRow(pid, r)).filter(Boolean);
+  const started = open.find(sessionHasWork);
+  if (started) return { ok: false, why: "Sets are already logged on " + started.name + ". Finish that workout first." };
+  const before = JSON.stringify([e.schedule, trainingOf(pid).sessions]);
+  /* drop the empty seeded exercises; anything he typed stays */
+  const tr = trainingOf(pid);
+  const todays = sessionOn(pid, today);
+  for (const s of new Set(todays && todays.templateRef ? open.concat(todays) : open)) {
+    s.entries = s.entries.filter(x => !x.target);
+    delete s.templateRef;
+    s.name = "Session";
+    if (!s.entries.length) tr.sessions.splice(tr.sessions.indexOf(s), 1);
+  }
+  const keys = rows.map(r => r.dayKey);
+  keys.unshift(keys.pop());
+  rows.forEach((r, i) => { r.dayKey = keys[i]; });
+  const moved = shiftSchedule(pid, nx.ordinal, today);
+  if (!moved.ok) {
+    const old = JSON.parse(before);
+    e.schedule = old[0]; tr.sessions = old[1];
+    return moved;
+  }
+  save();
+  return { ok: true };
 }
 function setRowDate(pid, ordinal, date) {
   const e = activeEnrollment(pid);
@@ -8556,6 +8615,15 @@ const ACTS = {
     UI.date = r.ok ? today : nx.date;
     if (!r.ok) toast(r.why);
     sessionForDay(p.id, UI.date);
+    ACTS.progStart();
+  },
+  pickSheet() { sheetPickWorkout(); },
+  pickDo(t) {
+    const p = profile(), today = isoDate();
+    const r = pickWorkout(p.id, +t.dataset.o, today);
+    if (!r.ok) { alert(r.why); return; }
+    closeSheet(); UI.date = today;
+    sessionForDay(p.id, today);
     ACTS.progStart();
   },
   progStart() {
