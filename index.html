@@ -202,6 +202,9 @@ nav .ni{font-size:1.05rem;line-height:1;}
 .field+.field{margin-top:.6rem;}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;}
 .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.5rem;}
+.two>*,.three>*{min-width:0;}
+.two>.field+.field{margin-top:0;}
+input[type=time],input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;}
 .chipbtn{min-height:48px;min-width:48px;padding:.4rem .7rem;border:1px solid var(--control);border-radius:999px;background:var(--surface-2);font-size:.875rem;}
 /* A label wrapping a checkbox or radio IS the touch target: the control
    inside is 28px, the label is what the finger lands on. */
@@ -285,8 +288,8 @@ body.onbmode{padding-bottom:1rem;}
 .owner{font-size:.6875rem;letter-spacing:.08em;border:1px solid var(--accent);color:var(--accent);border-radius:4px;padding:.1rem .3rem;white-space:nowrap;}
 .slotedit{border-top:1px solid var(--line);padding-top:.5rem;margin-top:.5rem;}
 .slotedit:first-of-type{border-top:none;margin-top:.2rem;}
-.wdrow{display:grid;grid-template-columns:repeat(4,1fr);gap:.3rem;margin-top:.4rem;}
-.wd{font-size:.6875rem;color:var(--muted);}
+.wdrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:.4rem;}
+.wd{font-size:.6875rem;color:var(--muted);min-width:0;}
 .wd span{display:block;margin-bottom:.1rem;}
 .wd input{padding:.35rem .3rem;min-height:48px;font-size:.8125rem;}
 .exblock{border-top:1px solid var(--line);padding-top:.6rem;margin-top:.6rem;}
@@ -296,6 +299,12 @@ body.onbmode{padding-bottom:1rem;}
 /* ---------- program workout + day list (LL-647/648) ---------- */
 .screen-train{font-size:1.125rem;}
 .setrow{display:flex;align-items:center;gap:.6rem;padding:.45rem 0;border-top:1px solid var(--line);min-height:56px;}
+.setline{display:grid;grid-template-columns:1.5rem minmax(0,1fr) minmax(0,1fr) 3.5rem 3rem;gap:.35rem;align-items:center;padding:.4rem 0;border-top:1px solid var(--line);}
+.setline input{width:100%;min-width:0;min-height:56px;padding:.3rem;text-align:center;font-size:1.375rem;}
+.setline .sn{text-align:center;}
+.setline .skipped{grid-column:2/4;text-align:center;}
+.sethead{border-top:none;padding:.5rem 0 0;font-size:.8125rem;color:var(--muted);text-align:center;}
+.caret{min-width:48px;min-height:56px;padding:0;border:1px solid var(--control);border-radius:12px;background:var(--surface);}
 .bignum{font-family:var(--font-num);font-size:1.75rem;line-height:1.1;font-variant-numeric:tabular-nums;}
 .timer{font-family:var(--font-num);font-size:2.5rem;line-height:1;font-variant-numeric:tabular-nums;}
 .logbtn[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);}
@@ -3300,7 +3309,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":134,"date":"2026-12-03","id":"5b28af432331"};
+const BUILD = {"n":136,"date":"2026-12-03","id":"7c9875c8ced5"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -3792,10 +3801,10 @@ function viewSettings() {
     h += '<div class="card"><div class="eyebrow">Eating window — ' + esc(p.name) + '</div>' +
       '<p class="muted" style="font-size:.8125rem;margin:.35rem 0 .5rem">First meal, last meal, how many meals. Meals outside it fold into the nearest one; plans, logs and calorie targets move with them, nothing is deleted.' +
       (p.eatWindow ? ' <b>On now: ' + esc(p.eatWindow.start) + ' to ' + esc(p.eatWindow.last) + ', ' + esc(Number(p.eatWindow.meals) | 0) + ' meals.</b>' : '') + '</p>' +
-      '<div class="three"><div class="field"><label for="ewS">First meal</label><input id="ewS" type="time" value="' + esc(ew.start) + '" data-act="ewField" data-f="start"></div>' +
-      '<div class="field"><label for="ewL">Last meal</label><input id="ewL" type="time" value="' + esc(ew.last) + '" data-act="ewField" data-f="last"></div>' +
-      '<div class="field"><label for="ewN">Meals</label><input id="ewN" class="num" type="number" min="2" max="7" step="1" value="' + esc(ew.meals) + '" data-act="ewField" data-f="meals"></div></div>' +
-      '<div class="two" style="margin-top:.5rem"><button class="btn primary" data-act="ewApply">Set my eating window</button>' +
+      '<div class="two"><div class="field"><label for="ewS">First meal</label><input id="ewS" type="time" value="' + esc(ew.start) + '" data-act="ewField" data-f="start"></div>' +
+      '<div class="field"><label for="ewL">Last meal</label><input id="ewL" type="time" value="' + esc(ew.last) + '" data-act="ewField" data-f="last"></div></div>' +
+      '<div class="field" style="margin-top:.5rem"><label for="ewN">Meals</label><input id="ewN" class="num" type="number" min="2" max="7" step="1" value="' + esc(ew.meals) + '" data-act="ewField" data-f="meals"></div>' +
+      '<div class="two" style="margin-top:.5rem"><button class="btn primary" data-act="ewApply"' + (p.eatWindow ? "" : ' style="grid-column:1/-1"') + '>Set my eating window</button>' +
       (p.eatWindow ? '<button class="btn" data-act="ewRestore">Restore my old meal times</button>' : '') + '</div></div>';
   }
 
@@ -4272,45 +4281,48 @@ function viewProgramBlock(p, d, e, enr, s, index, afterHeavy) {
   if (pf.planned != null && !sets.length) h += '<p class="dense" style="margin:.4rem 0 0">Accepted last time: <b class="num">' + R(pf.planned) + ' lb</b>. Start at ' + t.min + ' reps and work back up.</p>';
   const key = e.exercise;
   const pendingN = Math.max(0, t.sets - sets.map(normSet).filter(x => !x.warmup).length) + ((UI.extraPending || {})[key] || 0);
+  h += '<div class="setline sethead" aria-hidden="true"><span>Set</span><span>lb</span><span>Reps' + (t.perSide ? ' / side' : '') + '</span></div>';
   sets.forEach((x, i) => { h += viewSetRow(p, e, normSet(x), i, false, pf); });
   for (let k = 0; k < pendingN; k++) h += viewSetRow(p, e, null, "p" + k, true, pf, sets.map(normSet).filter(x => !x.warmup).length + k + 1);
   h += '<div class="two" style="margin-top:.5rem"><button class="btn" data-act="setMore" data-ex="' + esc(key) + '">＋ Add a set</button>' +
     '<button class="btn" data-act="setWarm" data-ex="' + esc(key) + '">＋ Warm-up set</button></div>';
   return h;
 }
+/* LL-666: one line per set (weight, reps, Done); everything else sits in the
+   drawer behind the caret. A typed-but-unlogged value is a draft, keyed per
+   lifter and day so two people on one phone never see each other's numbers. */
+function draftKey(pid, ex, idx) { return [pid, UI.date, ex, idx].join("|"); }
+function clearDrafts(pid, ex) { const k = draftKey(pid, ex, ""); for (const d of Object.keys(UI.drafts || {})) if (d.indexOf(k) === 0) delete UI.drafts[d]; }
+function editorFor(pid, ex, idx) {
+  const ed = UI.setEdit;
+  return ed && ed.ex === ex && String(ed.idx) === String(idx) && (!ed.pid || ed.pid === pid) ? ed : null;
+}
 function viewSetRow(p, e, x, idx, pending, pf, setNo) {
-  const t = e.target, key = e.exercise;
-  const ed = UI.setEdit && UI.setEdit.ex === key && String(UI.setEdit.idx) === String(idx) ? UI.setEdit : null;
+  const key = e.exercise;
+  const ed = editorFor(p.id, key, idx);
+  const draft = (UI.drafts || {})[draftKey(p.id, key, idx)] || {};
   const workingNo = pending ? setNo : (e.sets.slice(0, idx + 1).map(normSet).filter(y => !y.warmup).length);
-  const label = pending ? 'Set ' + setNo + ' · working · plan ' + esc(t.min) + '–' + esc(t.max)
-    : (x.warmup ? 'Warm-up' : (x.status === "skipped" ? 'Set ' + workingNo + ' · skipped' : 'Set ' + workingNo + ' · working'));
-  const lb = pending ? (ed ? ed.lb : pf.lb) : (ed ? ed.lb : x.lb);
-  const reps = pending ? (ed ? ed.reps : pf.reps) : (ed ? ed.reps : x.reps);
-  let h = '<div class="setrow"><div class="grow"><div class="muted" style="font-size:.8125rem">' + esc(label) + '</div>';
-  if (!pending && x.status === "skipped") h += '<div class="muted">—</div>';
-  else h += '<div class="bignum">' + (lb == null || lb === "" || !Number.isFinite(+lb) ? '<span class="muted">— lb</span>' : R1(+lb) + ' lb') + ' × ' + (reps == null ? '—' : esc(reps)) + '</div>';
-  if (!pending && !ed) {
-    const bits = [];
-    if (x.rir != null) bits.push(x.rir + " in reserve");
-    if (x.discomfort) bits.push("discomfort noted");
-    if (x.note) bits.push(x.note);
-    if (bits.length) h += '<div class="muted" style="font-size:.8125rem">' + esc(bits.join(" · ")) + '</div>';
-  }
-  if (pending && !ed && pf.why) h += '<div class="muted" style="font-size:.75rem">' + esc(pf.why) + '</div>';
-  h += '</div><div class="row" style="gap:.4rem">' +
-    '<button class="btn sm" data-act="setEdit" data-ex="' + esc(key) + '" data-i="' + idx + '" aria-label="Edit ' + esc(label) + '">' + (ed ? 'Close' : 'Edit') + '</button>' +
+  const warm = ed ? ed.warmup : (!pending && x.warmup);
+  const skipped = !pending && x.status === "skipped";
+  const label = warm ? 'Warm-up set' : 'Set ' + workingNo;
+  const val = f => ed ? ed[f] : pending ? (draft[f] !== undefined ? draft[f] : pf[f]) : x[f];
+  const lb = val("lb"), reps = val("reps");
+  const field = (f, name, mode) => '<input id="' + (ed ? 'se_' + f : 'row_' + f + '_' + idx) + '" class="num" type="number" inputmode="' + mode + '" min="0" step="' + (f === "lb" ? "2.5" : "1") + '" placeholder="—" value="' +
+    (val(f) == null || !Number.isFinite(+val(f)) ? "" : val(f)) + '" data-act="setField" data-f="' + f + '" data-ex="' + esc(key) + '" data-i="' + idx + '" aria-label="' + esc(label + ' ' + name) + '">';
+  const at = (lb == null || lb === "" ? 'no weight' : R1(+lb) + ' lb') + ' for ' + (reps == null ? '—' : esc(reps)) + ' reps';
+  let h = '<div class="setline"><span class="sn muted">' + (warm ? 'W' : workingNo) + '</span>' +
+    (skipped ? '<span class="muted skipped">skipped</span>' : field("lb", "weight in pounds", "decimal") + field("reps", "reps", "numeric")) +
     (pending
-      ? '<button class="logbtn" data-act="setDone" data-ex="' + esc(key) + '" data-i="' + idx + '" aria-pressed="false" aria-label="Mark ' + esc(label) + ' done at ' + (lb == null ? 'no weight' : R1(lb) + ' lb') + ' for ' + (reps == null ? '—' : esc(reps)) + ' reps"><span aria-hidden="true">✓</span><span>Done</span></button>'
-      : '<button class="logbtn" data-act="setUndo" data-ex="' + esc(key) + '" data-i="' + idx + '" aria-pressed="true" aria-label="' + esc(label) + ' logged. Tap to remove it."><span aria-hidden="true">✓</span><span>' + (x.status === "skipped" ? 'Skip' : 'Done') + '</span></button>') +
-    '</div></div>';
-  if (ed) h += viewSetEditor(p, e, ed, pending);
+      ? '<button class="logbtn" data-act="setDone" data-ex="' + esc(key) + '" data-i="' + idx + '" aria-pressed="false" aria-label="Mark ' + esc(label) + ' done at ' + at + '"><span aria-hidden="true">✓</span><span>Done</span></button>'
+      : '<button class="logbtn" data-act="setUndo" data-ex="' + esc(key) + '" data-i="' + idx + '" aria-pressed="true" aria-label="' + esc(label) + ' logged' + (skipped ? ' as skipped' : ', ' + at) + '. Tap to remove it."><span aria-hidden="true">✓</span><span>' + (skipped ? 'Skip' : 'Done') + '</span></button>') +
+    '<button class="caret" data-act="setEdit" data-ex="' + esc(key) + '" data-i="' + idx + '" aria-expanded="' + !!ed + '" aria-label="More for ' + esc(label) + '"><span aria-hidden="true">' + (ed ? '▲' : '▼') + '</span></button></div>';
+  if (ed) h += viewSetEditor(p, e, ed, pending, pf, label);
   return h;
 }
-function viewSetEditor(p, e, ed, pending) {
-  const ex = EXERCISES[e.exId];
+function viewSetEditor(p, e, ed, pending, pf, label) {
+  const ex = EXERCISES[e.exId], t = e.target;
   let h = '<div class="card" id="setEditor" style="margin:.4rem 0 .6rem;background:var(--surface-2)">';
-  h += '<div class="two" style="align-items:end"><div class="field"><label for="se_reps">Reps' + (e.target.perSide ? ' (per side)' : '') + '</label><input id="se_reps" type="number" inputmode="numeric" min="0" step="1" value="' + (ed.reps == null ? "" : ed.reps) + '" data-act="seField" data-f="reps"></div>' +
-    '<div class="field"><label for="se_lb">Weight lb · ' + esc(loadLabel(ex)) + '</label><input id="se_lb" type="number" inputmode="decimal" min="0" step="2.5" value="' + (ed.lb == null ? "" : ed.lb) + '" data-act="seField" data-f="lb"></div></div>';
+  h += '<p class="muted" style="font-size:.875rem;margin:0">' + esc(label + ' · plan ' + t.min + '–' + t.max + ' reps · weight is ' + loadLabel(ex)) + (pending && pf.why ? ' · ' + esc(pf.why) : '') + '</p>';
   h += '<div class="wrap" style="margin-top:.4rem">' +
     '<button class="chipbtn" data-act="seStep" data-f="reps" data-d="-1" aria-label="Reps minus one">−1 rep</button>' +
     '<button class="chipbtn" data-act="seStep" data-f="reps" data-d="1" aria-label="Reps plus one">+1 rep</button>' +
@@ -8670,30 +8682,45 @@ const ACTS = {
     const p = profile(), s = sessionOn(p.id, UI.date), e = s && s.entries.find(x => x.exercise === t.dataset.ex);
     if (!e) return;
     const idx = t.dataset.i;
-    if (UI.setEdit && UI.setEdit.ex === e.exercise && String(UI.setEdit.idx) === String(idx)) { UI.setEdit = null; render(); return; }
-    if (/^p/.test(idx)) { const pf = prefillFor(p, e, activeEnrollment(p.id), UI.date); UI.setEdit = { ex: e.exercise, idx, reps: pf.reps, lb: pf.lb, rir: null, warmup: false, discomfort: false, note: "" }; }
-    else { const x = normSet(e.sets[+idx] || {}); UI.setEdit = { ex: e.exercise, idx: +idx, reps: x.reps, lb: x.lb, rir: x.rir, warmup: x.warmup, discomfort: x.discomfort, note: x.note }; }
+    UI.drafts = UI.drafts || {};
+    const was = UI.setEdit;
+    /* closing a drawer keeps what was typed on a set that is not logged yet */
+    if (was && was.ex === e.exercise && /^p/.test(was.idx)) UI.drafts[draftKey(p.id, was.ex, was.idx)] = { lb: was.lb, reps: was.reps };
+    if (editorFor(p.id, e.exercise, idx)) { UI.setEdit = null; render(); return; }
+    if (/^p/.test(idx)) { const pf = Object.assign({}, prefillFor(p, e, activeEnrollment(p.id), UI.date), UI.drafts[draftKey(p.id, e.exercise, idx)]); UI.setEdit = { pid: p.id, ex: e.exercise, idx, reps: pf.reps, lb: pf.lb, rir: null, warmup: false, discomfort: false, note: "" }; }
+    else { const x = normSet(e.sets[+idx] || {}); UI.setEdit = { pid: p.id, ex: e.exercise, idx: +idx, reps: x.reps, lb: x.lb, rir: x.rir, warmup: x.warmup, discomfort: x.discomfort, note: x.note }; }
     render(); showSetEditor();
   },
   seField(t) { if (!UI.setEdit) return; const f = t.dataset.f; UI.setEdit[f] = f === "note" ? t.value : (t.value === "" ? null : +t.value); },
+  setField(t) {
+    const p = profile(), f = t.dataset.f, ex = t.dataset.ex, i = t.dataset.i;
+    const v = t.value === "" ? null : +t.value;
+    const ed = editorFor(p.id, ex, i);
+    if (ed) ed[f] = v;
+    if (/^p/.test(i)) {
+      UI.drafts = UI.drafts || {};
+      const k = draftKey(p.id, ex, i);
+      (UI.drafts[k] = UI.drafts[k] || {})[f] = v;
+    } else if (v != null) updateSet(p.id, UI.date, ex, +i, { [f]: v });     // a logged set saves as typed
+  },
   seStep(t) { if (!UI.setEdit) return; const f = t.dataset.f, d = +t.dataset.d; UI.setEdit[f] = Math.max(0, Math.round(((UI.setEdit[f] || 0) + d) * 10) / 10); render(); },
   seRir(t) { if (!UI.setEdit) return; UI.setEdit.rir = t.dataset.v === "" ? null : +t.dataset.v; render(); },
   seToggle(t) { if (!UI.setEdit) return; UI.setEdit[t.dataset.f] = !UI.setEdit[t.dataset.f]; render(); },
   setDone(t) {
     const p = profile(), s = sessionOn(p.id, UI.date), e = s && s.entries.find(x => x.exercise === t.dataset.ex);
     if (!e) return;
-    const ed = UI.setEdit && UI.setEdit.ex === e.exercise ? UI.setEdit : null;
+    const ed = editorFor(p.id, e.exercise, t.dataset.i);
     let reps, lb, extra = {};
     if (ed) {
       const rp = el("se_reps"), lbEl = el("se_lb"), nt = el("se_note");
       reps = rp && rp.value !== "" ? +rp.value : ed.reps; lb = lbEl && lbEl.value !== "" ? +lbEl.value : ed.lb;
       extra = { rir: ed.rir, warmup: ed.warmup, discomfort: ed.discomfort, note: nt ? nt.value : ed.note };
-    } else { const pf = prefillFor(p, e, activeEnrollment(p.id), UI.date); reps = pf.reps; lb = pf.lb; }
-    if (lb == null || lb === "" || isNaN(lb)) { if (!ed) { ACTS.setEdit(t); return; } alert("Type the weight you used."); return; }
+    } else { const pf = Object.assign({}, prefillFor(p, e, activeEnrollment(p.id), UI.date), (UI.drafts || {})[draftKey(p.id, e.exercise, t.dataset.i)]); reps = pf.reps; lb = pf.lb; }
+    if (lb == null || lb === "" || isNaN(lb)) { alert("Type the weight you used."); return; }
     const r = addSetFull(p.id, UI.date, e.exercise, Object.assign({ reps, lb, plannedReps: e.target.max, plannedLb: plannedLoad(p.id, e.exId, e.dayKey, e.slot) }, extra));
     if (!r.ok) { alert(r.why); return; }
     if ((UI.extraPending || {})[e.exercise]) UI.extraPending[e.exercise]--;
-    UI.setEdit = null;
+    UI.setEdit = null; clearDrafts(p.id, e.exercise);
     if (!extra.warmup && S.settings.restTimer !== false && S.settings.restAutoStart !== false) {
       const n = (e.sets || []).map(normSet).filter(x => !x.warmup && x.status === "completed").length;
       restStart(p.id, e.target.rest, e.exercise + " set " + (n + 1));
@@ -8704,7 +8731,7 @@ const ACTS = {
   setUndo(t) {
     const p = profile();
     removeSet(p.id, UI.date, t.dataset.ex, +t.dataset.i);
-    UI.setEdit = null; render();
+    UI.setEdit = null; clearDrafts(p.id, t.dataset.ex); render();
   },
   setSave(t) {
     const p = profile(), ed = UI.setEdit;
@@ -8719,14 +8746,15 @@ const ACTS = {
     if (!e) return;
     const r = addSetFull(p.id, UI.date, e.exercise, { status: "skipped", reps: 0, lb: 0 });
     if (!r.ok) { alert(r.why); return; }
-    UI.setEdit = null; render();
+    UI.setEdit = null; clearDrafts(p.id, e.exercise); render();
   },
   setMore(t) { UI.extraPending = UI.extraPending || {}; UI.extraPending[t.dataset.ex] = (UI.extraPending[t.dataset.ex] || 0) + 1; render(); },
   setWarm(t) {
     const p = profile(), s = sessionOn(p.id, UI.date), e = s && s.entries.find(x => x.exercise === t.dataset.ex);
     if (!e) return;
     const pf = prefillFor(p, e, activeEnrollment(p.id), UI.date);
-    UI.setEdit = { ex: e.exercise, idx: "p0", reps: 5, lb: pf.lb != null ? Math.round(pf.lb * 0.6 / 5) * 5 : null, rir: null, warmup: true, discomfort: false, note: "" };
+    clearDrafts(p.id, e.exercise);
+    UI.setEdit = { pid: p.id, ex: e.exercise, idx: "p0", reps: 5, lb: pf.lb != null ? Math.round(pf.lb * 0.6 / 5) * 5 : null, rir: null, warmup: true, discomfort: false, note: "" };
     UI.extraPending = UI.extraPending || {}; UI.extraPending[e.exercise] = (UI.extraPending[e.exercise] || 0) + 1;
     render(); showSetEditor();
   },
