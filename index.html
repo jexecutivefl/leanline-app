@@ -3314,7 +3314,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":139,"date":"2026-12-04","id":"16b6e03caca1"};
+const BUILD = {"n":141,"date":"2026-12-04","id":"9d4c7497252d"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -5829,10 +5829,13 @@ function scheduleFor(pid, today) {
 }
 /* The first lift row nobody has finished. A missed day STAYS next — it is not
    skipped and nothing is piled onto today. */
+/* LL-669: lifting sets already logged means that day happened, Finish tapped or
+   not. It keeps its date; starting something later must never drag it along. */
+const liftedOn = s => !!(s && (s.entries || []).some(e => e.target && (e.sets || []).length));
 function nextWorkout(pid, today) {
   today = today || isoDate();
   const rows = scheduleFor(pid, today);
-  const nx = rows.find(r => r.kind === "lift" && r.status !== "done" && r.status !== "unrecorded");
+  const nx = rows.find(r => r.kind === "lift" && r.status !== "done" && r.status !== "unrecorded" && !(r.date < today && liftedOn(r.session)));
   if (!nx) return null;
   const late = nx.date < today ? daysBetween(nx.date, today) : 0;
   return Object.assign({}, nx, { lateDays: late, shiftOffer: late > 0 && !(nx.session && !nx.session.finishedAt) ? { toDate: today } : null });
@@ -5849,8 +5852,9 @@ function shiftSchedule(pid, ordinal, toDate) {
   const delta = daysBetween(row.date, toDate);
   if (!delta) return { ok: true, moved: 0 };
   const taken = {};
-  for (const r of e.schedule) if (r.ordinal < ordinal || rowResolved(pid, r)) taken[r.date] = r;
-  const moving = e.schedule.filter(r => r.ordinal >= ordinal && !rowResolved(pid, r));
+  const stays = r => rowResolved(pid, r) || liftedOn(sessionForRow(pid, r));
+  for (const r of e.schedule) if (r.ordinal < ordinal || stays(r)) taken[r.date] = r;
+  const moving = e.schedule.filter(r => r.ordinal >= ordinal && !stays(r));
   for (const r of moving) {
     const nd = shiftDate(r.date, delta);
     const clash = taken[nd];
