@@ -2444,7 +2444,12 @@ function autoPlanDates(dates, opts) {
       }
       /* a recipe he can cook entirely from the house goes in ahead of one he has to shop for */
       const full = id => (houseCoverage({ kind: "recipe", id }) > 0.95 ? 1 : 0);
-      const top = Object.keys(vote).sort((a, b) => (full(b) - full(a)) || (vote[b] - vote[a])).slice(0, BATCH_MAINS);
+      /* LL-668: a pot has to still be good on the LAST day of the batch. Three
+         one-day dishes left day three with no pot, and milk plus a burrito
+         became the meal. */
+      const span = daysBetween(todo[0], todo[todo.length - 1]);
+      const lasts = id => { const r = S.recipes[id]; return !r || r.freezes !== false || r.holdsDays == null || r.holdsDays >= span ? 1 : 0; };
+      const top = Object.keys(vote).sort((a, b) => (lasts(b) - lasts(a)) || (full(b) - full(a)) || (vote[b] - vote[a])).slice(0, BATCH_MAINS);
       if (top.length && Object.keys(vote).length > top.length) { keep = {}; top.forEach(id => { keep[id] = true; }); }
       /* LL-660: what a mirrored minor may top up from. NOT the three pots alone —
          that put a 140 g protein target at 370 g, because the only recipes left
@@ -3309,7 +3314,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":136,"date":"2026-12-03","id":"7c9875c8ced5"};
+const BUILD = {"n":139,"date":"2026-12-04","id":"16b6e03caca1"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -4251,6 +4256,7 @@ function prefillFor(p, e, enr, d) {
   if (ws.length) { lb = ws[ws.length - 1].lb; reps = ws[ws.length - 1].reps; why = "same as your last set"; }
   else if (planned != null) { lb = planned; reps = e.target.min; why = "the weight you accepted last time; start at the bottom of the range"; }
   else if (prevSets.length) { lb = prevSets[0].lb; reps = Math.min(e.target.max, Math.max(e.target.min, prevSets[0].reps)); why = "last time's first set"; }
+  else if ((EXERCISES[e.exId] || {}).load === "added") { lb = 0; reps = e.target.max; why = "bodyweight to start; type a plate only if you hold one"; }
   else { reps = e.target.max; why = "no weight on record yet — type one"; }
   return { lb, reps, why, planned, prevSets, histDate: hist.length ? hist[0].date : null };
 }
@@ -5579,7 +5585,7 @@ function knownExercises(pid) {
    and never assumed; a suggestion applies to the NEXT session only; the
    explosive opener for a minor stays first on lift days.
    ============================================================ */
-const LOAD_LABEL = { total: "total incl. bar", perDumbbell: "per dumbbell", perSide: "per side", machine: "the stack or pin setting" };
+const LOAD_LABEL = { total: "total incl. bar", perDumbbell: "per dumbbell", perSide: "per side", machine: "the stack or pin setting", added: "added weight, 0 for bodyweight" };
 const EXERCISES = {
   bb_bench:    { id: "bb_bench", name: "Barbell bench press", muscles: "chest, front delts, triceps", equipment: "barbell, bench, spotter or safeties", load: "total",
                  setup: "Eyes under the bar, feet flat, shoulder blades pulled back and down, grip so the forearms are vertical at the chest.",
@@ -5601,7 +5607,23 @@ const EXERCISES = {
   rope_push:   { id: "rope_push", name: "Rope triceps pushdown", muscles: "triceps", equipment: "cable, rope", load: "machine",
                  setup: "High pulley, elbows pinned to the sides, slight forward lean.", cues: ["Elbows stay still", "Split the rope at the bottom", "Control the return to chest height"], subs: [] },
   lat_pd:      { id: "lat_pd", name: "Neutral-grip lat pulldown", muscles: "lats, upper back, biceps", equipment: "cable, neutral handle", load: "machine",
-                 setup: "Knees under the pad, tall chest, grip shoulder width.", cues: ["Pull the elbows down to the ribs", "Chest up, no leaning way back", "Let the shoulders rise at the top for a full stretch"], subs: ["asst_pullup"] },
+                 setup: "Knees under the pad, tall chest, grip shoulder width.", cues: ["Pull the elbows down to the ribs", "Chest up, no leaning way back", "Let the shoulders rise at the top for a full stretch"], subs: ["wide_pd", "asst_pullup"] },
+  wide_pd:     { id: "wide_pd", name: "Wide-grip lat pulldown", muscles: "lats, upper back, biceps", equipment: "cable, wide bar", load: "machine",
+                 setup: "Knees under the pad, hands wider than the shoulders, palms forward, tall chest.", cues: ["Pull the bar to the upper chest, never behind the neck", "Drive the elbows down and out to the sides", "Full stretch at the top"], subs: ["lat_pd", "asst_pullup"] },
+  back_ext:    { id: "back_ext", name: "45-degree back extension", muscles: "lower back, glutes, hamstrings", equipment: "45-degree back extension bench", load: "added",
+                 setup: "Pad just below the hip bones, heels locked in, arms crossed on the chest.", cues: ["Lower under control with a flat back", "Rise until the body is straight, no higher", "No swinging; add a plate only when every rep is smooth"], subs: ["back_mach"] },
+  back_mach:   { id: "back_mach", name: "Back-extension machine", muscles: "lower back", equipment: "machine", load: "machine",
+                 setup: "Hips against the seat back, pad across the upper back, feet planted.", cues: ["Move slowly", "Stop when the body is straight", "No jerking off the start"], subs: ["back_ext"] },
+  db_shrug:    { id: "db_shrug", name: "Dumbbell shrug", muscles: "upper traps, grip", equipment: "dumbbells", load: "perDumbbell",
+                 setup: "Stand tall, dumbbells at the sides, arms straight.", cues: ["Shoulders straight up, pause", "No rolling", "Lower all the way"], subs: [] },
+  cable_fly:   { id: "cable_fly", name: "Cable chest fly", muscles: "chest", equipment: "two cables or pec deck", load: "machine",
+                 setup: "Handles at chest height, one foot forward, soft elbows.", cues: ["Bring the hands together in a wide arc", "Same elbow bend all the way", "Stop the stretch level with the chest"], subs: [] },
+  leg_ext:     { id: "leg_ext", name: "Leg extension", muscles: "quads", equipment: "machine", load: "machine",
+                 setup: "Knee in line with the machine pivot, pad on the lower shin.", cues: ["Straighten without kicking", "Pause at the top", "Lower slowly"], subs: [] },
+  hip_add:     { id: "hip_add", name: "Hip adductor machine", muscles: "adductors (inner thigh)", equipment: "machine", load: "machine",
+                 setup: "Back against the pad, knee pads inside the knees, start at a comfortable stretch.", cues: ["Squeeze the knees together", "Open slowly"], subs: [] },
+  hip_abd:     { id: "hip_abd", name: "Hip abductor machine", muscles: "glute medius (outer hip)", equipment: "machine", load: "machine",
+                 setup: "Back against the pad, knee pads outside the knees.", cues: ["Push the knees apart, pause", "Return slowly"], subs: [] },
   asst_pullup: { id: "asst_pullup", name: "Assisted neutral-grip pull-up", muscles: "lats, upper back, biceps", equipment: "assisted pull-up machine", load: "machine",
                  setup: "Knees on the pad, neutral grip. The weight set is the assistance — more is easier.", cues: ["Pull the elbows down", "Full hang at the bottom", "Chin over the hands, not the chin reaching"], subs: ["lat_pd"] },
   cs_row:      { id: "cs_row", name: "Chest-supported row", muscles: "mid back, lats, rear delts, biceps", equipment: "incline bench + dumbbells, or chest-supported row machine", load: "perDumbbell",
@@ -5652,7 +5674,7 @@ const EXERCISES = {
 /* Days and slots. `sets` are WORKING sets; warm-ups are tracked separately.
    rest is seconds. slot order is the exercise identity inside a day. */
 const PROGRAM_TEMPLATES = [{
-  id: "five-day-strength-muscle", version: 1, name: "Five-Day Strength & Muscle", weeks: 8,
+  id: "five-day-strength-muscle", version: 1, rev: 2, name: "Five-Day Strength & Muscle", weeks: 8,
   cycle: ["push", "pull", "legs", "rest-a", "upper", "lower", "rest-b"],
   days: {
     push:  { name: "Push", sub: "chest, shoulders, triceps", kind: "lift", slots: [
@@ -5660,34 +5682,42 @@ const PROGRAM_TEMPLATES = [{
       { exId: "db_ohp", sets: 3, min: 8, max: 10, rest: 120 },
       { exId: "db_incline", sets: 2, min: 10, max: 12, rest: 120 },
       { exId: "cable_lat", sets: 3, min: 12, max: 15, rest: 75, restMin: 60, restMax: 90 },
-      { exId: "rope_push", sets: 3, min: 10, max: 15, rest: 75, restMin: 60, restMax: 90 } ] },
+      { exId: "rope_push", sets: 3, min: 10, max: 15, rest: 75, restMin: 60, restMax: 90 },
+      { exId: "cable_fly", sets: 2, min: 12, max: 15, rest: 75 } ] },
     pull:  { name: "Pull", sub: "back, rear delts, biceps", kind: "lift", slots: [
       { exId: "lat_pd", sets: 3, min: 8, max: 12, rest: 120 },
       { exId: "cs_row", sets: 3, min: 8, max: 12, rest: 120 },
       { exId: "cable_row", sets: 2, min: 10, max: 12, rest: 120 },
       { exId: "rev_pec", sets: 2, min: 12, max: 15, rest: 75 },
       { exId: "cable_curl", sets: 2, min: 10, max: 15, rest: 75 },
-      { exId: "db_hammer", sets: 2, min: 10, max: 15, rest: 75 } ] },
+      { exId: "db_hammer", sets: 2, min: 10, max: 15, rest: 75 },
+      { exId: "back_ext", sets: 2, min: 10, max: 15, rest: 90 } ] },
     legs:  { name: "Legs", sub: "squat emphasis", kind: "lift", heavyLower: true, slots: [
       { exId: "bb_squat", sets: 3, min: 6, max: 10, rest: 180, warmup: "ladder" },
       { exId: "leg_press", sets: 2, min: 10, max: 15, rest: 120 },
       { exId: "seated_curl", sets: 3, min: 10, max: 15, rest: 90 },
       { exId: "stand_calf", sets: 3, min: 12, max: 20, rest: 75 },
-      { exId: "cable_crunch", sets: 2, min: 12, max: 15, rest: 60 } ] },
+      { exId: "cable_crunch", sets: 2, min: 12, max: 15, rest: 60 },
+      { exId: "leg_ext", sets: 2, min: 12, max: 15, rest: 75 },
+      { exId: "hip_add", sets: 2, min: 12, max: 15, rest: 60 } ] },
     "rest-a": { name: "Rest", kind: "rest", note: "Optional easy walking and mobility. Not a lifting session." },
     upper: { name: "Upper", sub: "chest, back, shoulders, arms", kind: "lift", slots: [
       { exId: "db_incline", sets: 3, min: 8, max: 12, rest: 120 },
-      { exId: "lat_pd", sets: 3, min: 8, max: 12, rest: 120 },
+      { exId: "wide_pd", sets: 3, min: 8, max: 12, rest: 120 },
       { exId: "cs_row", sets: 2, min: 10, max: 12, rest: 120 },
       { exId: "cable_lat", sets: 2, min: 12, max: 20, rest: 75 },
       { exId: "rope_push", sets: 2, min: 10, max: 15, rest: 75 },
-      { exId: "cable_curl", sets: 2, min: 10, max: 15, rest: 75 } ] },
+      { exId: "cable_curl", sets: 2, min: 10, max: 15, rest: 75 },
+      { exId: "rev_pec", sets: 2, min: 12, max: 15, rest: 75 },
+      { exId: "db_shrug", sets: 2, min: 10, max: 15, rest: 75 } ] },
     lower: { name: "Lower", sub: "hinge emphasis", kind: "lift", heavyLower: true, slots: [
       { exId: "trap_dl", sets: 3, min: 6, max: 8, rest: 180, warmup: "ladder" },
       { exId: "rev_lunge", sets: 2, min: 10, max: 12, rest: 120, perSide: true, restAfter: "both sides" },
       { exId: "lying_curl", sets: 3, min: 10, max: 15, rest: 90 },
       { exId: "seat_calf", sets: 3, min: 12, max: 20, rest: 75 },
-      { exId: "pallof", sets: 2, min: 10, max: 15, rest: 60, perSide: true, restAfter: "both sides" } ] },
+      { exId: "pallof", sets: 2, min: 10, max: 15, rest: 60, perSide: true, restAfter: "both sides" },
+      { exId: "back_ext", sets: 2, min: 10, max: 15, rest: 90 },
+      { exId: "hip_abd", sets: 2, min: 12, max: 20, rest: 60 } ] },
     "rest-b": { name: "Rest", kind: "rest", note: "Optional easy walking and mobility. Not a lifting session." }
   }
 }];
@@ -5696,7 +5726,19 @@ const SUB_RANGES = { db_rdl: { min: 8, max: 12 } };
 const tmplKey = t => t.id + "@" + t.version;
 function installTemplates(st) {
   st.programs = st.programs || {};
-  for (const t of PROGRAM_TEMPLATES) if (!st.programs[tmplKey(t)]) st.programs[tmplKey(t)] = JSON.parse(JSON.stringify(t));
+  for (const t of PROGRAM_TEMPLATES) {
+    const k = tmplKey(t), have = st.programs[k], copy = x => JSON.parse(JSON.stringify(x));
+    if (!have) { st.programs[k] = copy(t); continue; }
+    /* LL-667: a newer rev reaches a RUNNING program. Slot position is exercise
+       identity, so slots are only appended or replaced in place, never moved. */
+    if ((have.rev || 1) >= (t.rev || 1)) continue;
+    for (const day of Object.keys(t.days)) {
+      const d = have.days[day];
+      if (!d || !d.slots) continue;
+      t.days[day].slots.forEach((sl, i) => { if (!d.slots[i] || d.slots[i].exId !== sl.exId) d.slots[i] = copy(sl); });
+    }
+    have.rev = t.rev;
+  }
   return st;
 }
 function programOf(key) { return (S.programs || {})[key] || null; }
