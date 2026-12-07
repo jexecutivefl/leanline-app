@@ -21,6 +21,8 @@
   --today-bg:#1D2126;       /* today's column on the plan grid */
   --line-verified:#2F4A38; --line-estimated:#4A3A1E; --line-unknown:#4A2925;
   --accent:var(--amber);
+  /* LL-670: activity colours. A colour is only ever a second cue: every row also says what it is in words. */
+  --c-block:#E8C23D; --c-lift:#E8736B; --c-p90x:#A98BE8; --c-meal:#4FA86B; --c-work:#5B9FE0; --c-routine:#3FC1B5; --c-drums:#E87FBE; --c-night:#8B93A0;
   --font-ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --font-num:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
   --scale:1;
@@ -35,6 +37,7 @@
   --press:#F0E6D6;
   --alert-bg:#FBEEEB;
   --today-bg:#F0EDE7;
+  --c-block:#8A6A00; --c-lift:#B3342A; --c-p90x:#6B46B8; --c-meal:#1F6B3F; --c-work:#1D5FA8; --c-routine:#0F7A70; --c-drums:#A8286F; --c-night:#5C6470;
   --line-verified:#9CC3AC; --line-estimated:#D6BE8A; --line-unknown:#D9A79E;
 }
 *{box-sizing:border-box;}
@@ -133,6 +136,11 @@ nav .ni{font-size:1.05rem;line-height:1;}
 }
 .slot.now{border-color:var(--accent);}
 .slot.done{background:var(--surface-2);}
+[data-cat="block"]{--cat:var(--c-block);} [data-cat="lift"]{--cat:var(--c-lift);} [data-cat="p90x"]{--cat:var(--c-p90x);} [data-cat="meal"]{--cat:var(--c-meal);}
+[data-cat="work"]{--cat:var(--c-work);} [data-cat="routine"]{--cat:var(--c-routine);} [data-cat="drums"]{--cat:var(--c-drums);} [data-cat="night"]{--cat:var(--c-night);}
+.slot[data-cat]{border-left:8px solid var(--cat);}
+.legend{display:flex;flex-wrap:wrap;gap:.3rem .9rem;font-size:.875rem;margin:0 0 .6rem;}
+.legend .dot{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;margin-right:.3rem;background:var(--cat);vertical-align:-1px;}
 .slot .st{font-family:var(--font-num);font-size:.9375rem;color:var(--muted);width:4.2rem;flex:0 0 auto;}
 .slot .sn{font-size:1rem;}
 .slot .sk{font-family:var(--font-num);font-size:1rem;}
@@ -3314,7 +3322,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":141,"date":"2026-12-04","id":"9d4c7497252d"};
+const BUILD = {"n":143,"date":"2026-12-06","id":"4471c0c6f473"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -4616,12 +4624,15 @@ function viewDay(p) {
   h += '</div>';
   /* rows */
   h += '<div class="eyebrow" style="margin:.2rem 0 .4rem">Do, in order</div>';
+  const CAT_WORD = { block: L.block || "Work block", lift: "Workout", p90x: "P90X", meal: "Meal", work: "Work", routine: "Routine", drums: "Drums", night: "Night" };
+  const seenCats = SCHED_CATS.filter(c => rows.some(r => r.cat === c));
+  if (seenCats.length) h += '<p class="legend">' + seenCats.map(c => '<span><i class="dot" data-cat="' + c + '" aria-hidden="true"></i>' + esc(CAT_WORD[c]) + '</span>').join('') + '</p>';
   for (const r of rows) {
     const isNow = r.id === cur;
     const cls = 'slot grow' + (r.done ? ' done' : '') + (isNow ? ' now' : '');
     if (r.kind === "meal") {
       const entries = logsFor(p.id, d).filter(e => e.slotId === r.slotId);
-      h += '<div class="slotrow"><div class="slotwrap"><button class="' + cls + '" data-act="slotOpen" data-slot="' + r.slotId + '" aria-label="' + esc(r.label) + (r.done ? ', logged' : ', not logged') + '. Adjust or review.">' +
+      h += '<div class="slotrow"><div class="slotwrap"><button class="' + cls + '"' + (r.cat ? ' data-cat="' + r.cat + '"' : '') + ' data-act="slotOpen" data-slot="' + r.slotId + '" aria-label="' + esc(r.label) + (r.done ? ', logged' : ', not logged') + '. Adjust or review.">' +
         '<span class="tick" aria-hidden="true">' + (r.done ? '✓' : '') + '</span>' + (isNow ? '<span class="st next">NEXT</span>' : '') +
         '<span class="sn grow">' + esc(r.label) + (r.sub ? '<br><span class="muted" style="font-size:.8125rem">' + esc(r.sub) + '</span>' : '') + '</span></button>' +
         (r.done ? '' : '<button class="logbtn" data-act="logSlot" data-slot="' + r.slotId + '" aria-label="Log ' + esc(r.label) + ' at planned macros"><span aria-hidden="true">＋</span><span>Log</span></button>') + '</div></div>';
@@ -4629,7 +4640,7 @@ function viewDay(p) {
     }
     const tickable = r.kind !== "reflection";
     const act = r.kind === "reflection" ? 'reflSheet' : 'dayTick';
-    h += '<div class="slotrow"><div class="slotwrap"><button class="' + cls + '" data-act="' + act + '" data-row="' + esc(r.id) + '" aria-pressed="' + (tickable ? r.done : undefined) + '" aria-label="' + esc(r.label) + (r.optional ? ', optional' : '') + (r.done ? ', done' : ', not done') + (tickable ? '. Tap to ' + (r.done ? 'untick' : 'tick') + '.' : '. Opens the reflection.') + '">' +
+    h += '<div class="slotrow"><div class="slotwrap"><button class="' + cls + '"' + (r.cat ? ' data-cat="' + r.cat + '"' : '') + ' data-act="' + act + '" data-row="' + esc(r.id) + '" aria-pressed="' + (tickable ? r.done : undefined) + '" aria-label="' + esc(r.label) + (r.optional ? ', optional' : '') + (r.done ? ', done' : ', not done') + (tickable ? '. Tap to ' + (r.done ? 'untick' : 'tick') + '.' : '. Opens the reflection.') + '">' +
       '<span class="tick" aria-hidden="true">' + (r.done ? '✓' : (r.optional ? '·' : '')) + '</span>' + (isNow ? '<span class="st next">NEXT</span>' : '') +
       '<span class="sn grow">' + esc(r.label) + (r.sub ? '<br><span class="muted num" style="font-size:.8125rem">' + esc(r.sub) + '</span>' : '') + '</span></button>' +
       (r.kind === "workout" && !r.optional && !r.done ? '<button class="logbtn" data-act="dayOpenTrain" aria-label="Open the workout"><span aria-hidden="true">▲</span><span>Open</span></button>' : '') +
@@ -6302,6 +6313,16 @@ function trendRows(pid) {
    nothing: no colour, no copy, no carry-over (constraint 8, M16 Hana).
    ============================================================ */
 const SCHED_KINDS = ["task", "block", "workout", "event", "reflection"];
+/* LL-670: activity colour categories. A row may name one (import files do); otherwise it is derived from its kind. */
+const SCHED_CATS = ["block", "lift", "p90x", "work", "routine", "drums", "night", "meal"];
+function schedCat(r) {
+  if (r.cat && SCHED_CATS.includes(r.cat)) return r.cat;
+  if (r.kind === "block") return "block";
+  if (r.kind === "workout") return "lift";
+  if (r.kind === "reflection") return "night";
+  if (r.kind === "meal") return "meal";
+  return null;
+}
 const WD_KEYS = ["0", "1", "2", "3", "4", "5", "6"];
 /* The public default: generic, role-neutral, no blocks, no money. Everything
    is editable in the app; a personal list arrives by import. */
@@ -6392,7 +6413,7 @@ function scheduleRows(pid, date) {
   const L = sc.template.labels;
   const rows = [];
   for (const r of sc.template.byWeekday[wd] || []) {
-    const o = { id: r.id, kind: r.kind, label: r.label, at: r.at, sub: r.note || "", optional: false, tally: r.tally || null, pri: 1 };
+    const o = { id: r.id, kind: r.kind, label: r.label, at: r.at, sub: r.note || "", optional: false, tally: r.tally || null, pri: 1, cat: schedCat(r) };
     if (r.kind === "block") {
       const b = blocks[r.blockIndex || 0];
       o.at = b ? b[0] : r.at; o.pri = 0;
@@ -6413,7 +6434,7 @@ function scheduleRows(pid, date) {
     const inBlock = blocks.some(b => x.m >= b[0] && x.m < b[1]);
     const planned = plannedItems(p, date, x.s.id).map(resolveItem).filter(Boolean).map(it => it.name);
     rows.push({ id: "meal:" + x.s.id, kind: "meal", slotId: x.s.id, label: x.s.name + (inBlock && L.inBlock ? " " + L.inBlock : ""), at: x.m, pri: 2,
-      sub: planned.join(", "), inBlock, optional: false, tally: "Food logged", mealNo: i + 1 });
+      sub: planned.join(", "), inBlock, optional: false, tally: "Food logged", mealNo: i + 1, cat: "meal" });
   });
   rows.sort((a, b) => (a.at - b.at) || (a.pri - b.pri));
   for (const r of rows) r.done = rowDone(pid, date, r);
@@ -6691,6 +6712,7 @@ function validateTemplate(t) {
       if (r.until != null) { if (!(Number.isInteger(r.until) && r.until >= 0 && r.until <= 1440)) return no("Row " + r.id + " end time out of range."); o.until = r.until; }
       if (r.blockIndex != null) { if (!(Number.isInteger(r.blockIndex) && r.blockIndex >= 0 && r.blockIndex <= 5)) return no("Row " + r.id + " block index out of range."); o.blockIndex = r.blockIndex; }
       for (const k of ["note", "room", "with", "tally"]) if (r[k] != null) { if (typeof r[k] !== "string" || r[k].length > 120) return no("Row " + r.id + " " + k + " is not short text."); o[k] = r[k]; }
+      if (r.cat != null) { if (!SCHED_CATS.includes(r.cat)) return no("Row " + r.id + " category is unknown."); o.cat = r.cat; }
       out.push(o);
     }
     clean.byWeekday[w] = out;
