@@ -22,7 +22,7 @@
   --line-verified:#2F4A38; --line-estimated:#4A3A1E; --line-unknown:#4A2925;
   --accent:var(--amber);
   /* LL-670: activity colours. A colour is only ever a second cue: every row also says what it is in words. */
-  --c-block:#E8C23D; --c-lift:#E8736B; --c-p90x:#A98BE8; --c-meal:#4FA86B; --c-work:#5B9FE0; --c-routine:#3FC1B5; --c-drums:#E87FBE; --c-night:#8B93A0;
+  --c-block:#E8C23D; --c-lift:#E8736B; --c-p90x:#A98BE8; --c-meal:#4FA86B; --c-work:#5B9FE0; --c-routine:#3FC1B5; --c-drums:#E87FBE; --c-night:#8B93A0; --c-drive:#C9A66B;
   --font-ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --font-num:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
   --scale:1;
@@ -37,7 +37,7 @@
   --press:#F0E6D6;
   --alert-bg:#FBEEEB;
   --today-bg:#F0EDE7;
-  --c-block:#8A6A00; --c-lift:#B3342A; --c-p90x:#6B46B8; --c-meal:#1F6B3F; --c-work:#1D5FA8; --c-routine:#0F7A70; --c-drums:#A8286F; --c-night:#5C6470;
+  --c-block:#8A6A00; --c-lift:#B3342A; --c-p90x:#6B46B8; --c-meal:#1F6B3F; --c-work:#1D5FA8; --c-routine:#0F7A70; --c-drums:#A8286F; --c-night:#5C6470; --c-drive:#7A5A22;
   --line-verified:#9CC3AC; --line-estimated:#D6BE8A; --line-unknown:#D9A79E;
 }
 *{box-sizing:border-box;}
@@ -137,7 +137,7 @@ nav .ni{font-size:1.05rem;line-height:1;}
 .slot.now{border-color:var(--accent);}
 .slot.done{background:var(--surface-2);}
 [data-cat="block"]{--cat:var(--c-block);} [data-cat="lift"]{--cat:var(--c-lift);} [data-cat="p90x"]{--cat:var(--c-p90x);} [data-cat="meal"]{--cat:var(--c-meal);}
-[data-cat="work"]{--cat:var(--c-work);} [data-cat="routine"]{--cat:var(--c-routine);} [data-cat="drums"]{--cat:var(--c-drums);} [data-cat="night"]{--cat:var(--c-night);}
+[data-cat="work"]{--cat:var(--c-work);} [data-cat="routine"]{--cat:var(--c-routine);} [data-cat="drums"]{--cat:var(--c-drums);} [data-cat="night"]{--cat:var(--c-night);} [data-cat="drive"]{--cat:var(--c-drive);}
 .slot[data-cat]{border-left:8px solid var(--cat);}
 .legend{display:flex;flex-wrap:wrap;gap:.3rem .9rem;font-size:.875rem;margin:0 0 .6rem;}
 .legend .dot{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;margin-right:.3rem;background:var(--cat);vertical-align:-1px;}
@@ -3322,7 +3322,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":143,"date":"2026-12-06","id":"4471c0c6f473"};
+const BUILD = {"n":144,"date":"2026-12-06","id":"149fe253e252"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -4624,7 +4624,7 @@ function viewDay(p) {
   h += '</div>';
   /* rows */
   h += '<div class="eyebrow" style="margin:.2rem 0 .4rem">Do, in order</div>';
-  const CAT_WORD = { block: L.block || "Work block", lift: "Workout", p90x: "P90X", meal: "Meal", work: "Work", routine: "Routine", drums: "Drums", night: "Night" };
+  const CAT_WORD = { block: L.block || "Work block", lift: "Workout", p90x: "P90X", meal: "Meal", work: "Work", routine: "Routine", drums: "Drums", night: "Night", drive: "Drive home" };
   const seenCats = SCHED_CATS.filter(c => rows.some(r => r.cat === c));
   if (seenCats.length) h += '<p class="legend">' + seenCats.map(c => '<span><i class="dot" data-cat="' + c + '" aria-hidden="true"></i>' + esc(CAT_WORD[c]) + '</span>').join('') + '</p>';
   for (const r of rows) {
@@ -6314,7 +6314,7 @@ function trendRows(pid) {
    ============================================================ */
 const SCHED_KINDS = ["task", "block", "workout", "event", "reflection"];
 /* LL-670: activity colour categories. A row may name one (import files do); otherwise it is derived from its kind. */
-const SCHED_CATS = ["block", "lift", "p90x", "work", "routine", "drums", "night", "meal"];
+const SCHED_CATS = ["block", "lift", "p90x", "work", "routine", "drums", "night", "meal", "drive"];
 function schedCat(r) {
   if (r.cat && SCHED_CATS.includes(r.cat)) return r.cat;
   if (r.kind === "block") return "block";

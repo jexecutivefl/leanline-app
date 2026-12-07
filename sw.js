@@ -1,9 +1,9 @@
-/* LEANLINE service worker — build 4471c0c6f473
+/* LEANLINE service worker — build 149fe253e252
    Assets are cache-first. The page itself (a navigation) is network-first with a
    short timeout and the cache as fallback (LL-651): an online open shows the
    newest build at once, an offline open still works from cache. No third party
    is ever contacted — every request here is same-origin. */
-const CACHE = "leanline-4471c0c6f473";
+const CACHE = "leanline-149fe253e252";
 const NAV_TIMEOUT_MS = 4000;
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest",
                 "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png"];
