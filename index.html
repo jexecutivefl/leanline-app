@@ -3323,7 +3323,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":145,"date":"2026-12-13","id":"61a71d73dc16"};
+const BUILD = {"n":146,"date":"2026-12-13","id":"4da0927c8709"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -6307,6 +6307,18 @@ function rowingOf(pid) {
   if (!t.rowing || typeof t.rowing !== "object") t.rowing = { level: 1, sessions: [], live: null };
   const r = t.rowing;
   if (!Array.isArray(r.sessions)) r.sessions = [];
+  /* an imported file is untrusted: keep only well-formed numbers and known words */
+  const N = ROW_LEVELS.length, int = v => Math.round(Number(v));
+  r.sessions = r.sessions.filter(x => x && typeof x === "object" && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date))).map(x => ({
+    date: String(x.date), level: Math.min(N, Math.max(1, int(x.level) || 1)),
+    finished: x.finished === "all" ? "all" : "early",
+    effort: ["talk", "phrases", "noTalk"].indexOf(x.effort) >= 0 ? x.effort : null,
+    rowedSec: Math.max(0, int(x.rowedSec) || 0),
+    meters: (int(x.meters) > 0 && int(x.meters) < 100000) ? int(x.meters) : null,
+    next: x.next == null ? undefined : Math.min(N, Math.max(1, int(x.next) || 1)),
+    why: typeof x.why === "string" ? x.why : ""
+  }));
+  if (r.live && !(r.live.level >= 1 && r.live.level <= N && isFinite(r.live.startedAt))) r.live = null;
   if (!(r.level >= 1 && r.level <= ROW_LEVELS.length)) r.level = 1;
   if (r.live === undefined) r.live = null;
   return r;
@@ -6442,7 +6454,7 @@ function viewRow(p) {
   const recent = r.sessions.slice(-6).reverse();
   if (recent.length) {
     h += '<table class="mono-table" style="margin-top:.6rem"><thead><tr><th scope="col">Date</th><th scope="col">Level</th><th scope="col">Rowed</th><th scope="col">Meters</th></tr></thead><tbody>';
-    for (const s of recent) h += '<tr><td>' + esc(fmtDate(s.date)) + '</td><td>' + s.level + (s.finished === "all" ? '' : ' (part)') + '</td><td>' + fmtSec(s.rowedSec) + '</td><td>' + (s.meters == null ? '—' : s.meters) + '</td></tr>';
+    for (const s of recent) h += '<tr><td>' + esc(fmtDate(s.date)) + '</td><td>' + esc(String(s.level)) + (s.finished === "all" ? '' : ' (part)') + '</td><td>' + fmtSec(s.rowedSec) + '</td><td>' + (s.meters == null ? '—' : esc(String(s.meters))) + '</td></tr>';
     h += '</tbody></table>';
     const withM = r.sessions.filter(s => s.meters && s.rowedSec >= 60);
     if (withM.length >= 2) {
