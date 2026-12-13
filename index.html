@@ -3323,7 +3323,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":146,"date":"2026-12-13","id":"4da0927c8709"};
+const BUILD = {"n":147,"date":"2026-12-13","id":"798445f88f8b"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -6321,6 +6321,7 @@ function rowingOf(pid) {
   if (r.live && !(r.live.level >= 1 && r.live.level <= N && isFinite(r.live.startedAt))) r.live = null;
   if (!(r.level >= 1 && r.level <= ROW_LEVELS.length)) r.level = 1;
   if (r.live === undefined) r.live = null;
+  if (r.unit !== "mi") r.unit = "m";   // LL-672: the gym screen may show miles
   return r;
 }
 function rowLevelText(lv) {
@@ -6400,6 +6401,7 @@ function rowSave(pid, entry, today) {
   r.level = d.level; r.live = null;
   save(); return s;
 }
+function rowDist(m, unit) { return unit === "mi" ? (m / 1609.344).toFixed(2) : String(Math.round(m)); }
 function rowSetLevel(pid, lv) {
   const r = rowingOf(pid);
   r.level = Math.min(ROW_LEVELS.length, Math.max(1, lv)); save();
@@ -6432,8 +6434,10 @@ function viewRowLog(p, at) {
     '<p style="margin:.4rem 0 .2rem;font-size:1.0625rem">Rowed <b class="num">' + fmtSec(g.rowedSec) + '</b> of ' + fmtSec(ROW_LEVELS[lv.level - 1].rows.reduce((a, m) => a + m, 0) * 60) + ' planned.</p>';
   h += prefRow("Finished?", [["all", "Every piece"], ["early", "Stopped early"]].map(([v, t]) => '<button class="chipbtn" data-act="rowLogSet" data-k="finished" data-v="' + v + '" aria-pressed="' + (g.finished === v) + '">' + t + '</button>').join(""));
   h += prefRow("Breathing in the rows", Object.keys(ROW_EFFORT).map(v => '<button class="chipbtn" data-act="rowLogSet" data-k="effort" data-v="' + v + '" aria-pressed="' + (g.effort === v) + '">' + ROW_EFFORT[v] + '</button>').join(""));
-  h += '<label for="rowMeters" style="display:block;margin-top:.6rem">Meters on the monitor (optional)</label>' +
-    '<input id="rowMeters" type="number" inputmode="numeric" min="0" placeholder="e.g. 2400" value="' + (g.meters || "") + '">';
+  const mi = r.unit === "mi";
+  h += prefRow("Distance on the screen is in", [["m", "Meters"], ["mi", "Miles"]].map(([v, t]) => '<button class="chipbtn" data-act="rowUnit" data-v="' + v + '" aria-pressed="' + (r.unit === v) + '">' + t + '</button>').join(""));
+  h += '<label for="rowMeters" style="display:block;margin-top:.6rem">' + (mi ? 'Miles' : 'Meters') + ' on the screen (optional)</label>' +
+    '<input id="rowMeters" type="number" inputmode="decimal" step="any" min="0" placeholder="' + (mi ? 'e.g. 1.5' : 'e.g. 2400') + '" value="' + esc(String(g.meters || "")) + '">';
   h += '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="rowSave"' + (g.effort ? '' : ' disabled aria-disabled="true"') + '>Save row</button>' +
     '<div style="height:.5rem"></div><button class="btn full" data-act="rowDiscard">Discard, nothing saved</button></div>';
   return h;
@@ -6453,8 +6457,8 @@ function viewRow(p) {
     '<button class="chipbtn" data-act="rowLevel" data-d="1"' + (L >= ROW_LEVELS.length ? ' disabled aria-disabled="true"' : '') + ' aria-label="Harder level">+ Harder</button></div>';
   const recent = r.sessions.slice(-6).reverse();
   if (recent.length) {
-    h += '<table class="mono-table" style="margin-top:.6rem"><thead><tr><th scope="col">Date</th><th scope="col">Level</th><th scope="col">Rowed</th><th scope="col">Meters</th></tr></thead><tbody>';
-    for (const s of recent) h += '<tr><td>' + esc(fmtDate(s.date)) + '</td><td>' + esc(String(s.level)) + (s.finished === "all" ? '' : ' (part)') + '</td><td>' + fmtSec(s.rowedSec) + '</td><td>' + (s.meters == null ? '—' : esc(String(s.meters))) + '</td></tr>';
+    h += '<table class="mono-table" style="margin-top:.6rem"><thead><tr><th scope="col">Date</th><th scope="col">Level</th><th scope="col">Rowed</th><th scope="col">' + (r.unit === "mi" ? 'Miles' : 'Meters') + '</th></tr></thead><tbody>';
+    for (const s of recent) h += '<tr><td>' + esc(fmtDate(s.date)) + '</td><td>' + esc(String(s.level)) + (s.finished === "all" ? '' : ' (part)') + '</td><td>' + fmtSec(s.rowedSec) + '</td><td>' + (s.meters == null ? '—' : esc(rowDist(s.meters, r.unit))) + '</td></tr>';
     h += '</tbody></table>';
     const withM = r.sessions.filter(s => s.meters && s.rowedSec >= 60);
     if (withM.length >= 2) {
@@ -9076,7 +9080,8 @@ const ACTS = {
   rowPause() { rowPause(profile().id); render(); },
   rowEnd() { const lv = rowingOf(profile().id).live; if (!lv) return; const at = rowPhaseAt(lv.level, rowElapsed(lv, Date.now())); if (!lv.pausedAt) rowPause(profile().id); UI.rowLog = { finished: at.done ? "all" : "early", effort: null, rowedSec: at.rowed }; render(); },
   rowLogSet(t) { const m = el("rowMeters"); if (UI.rowLog && m) UI.rowLog.meters = m.value; UI.rowLog[t.dataset.k] = t.dataset.v; render(); },
-  rowSave() { const pid = profile().id, lv = rowingOf(pid).live, g = UI.rowLog; if (!lv || !g || !g.effort) return; const m = el("rowMeters"); const s = rowSave(pid, { level: lv.level, finished: g.finished, effort: g.effort, rowedSec: g.rowedSec, meters: parseFloat(m ? m.value : g.meters) }); UI.rowLog = null; render(); toast(s.next > s.level ? "Saved · up to level " + s.next : s.next < s.level ? "Saved · level " + s.next + " next" : "Saved"); },
+  rowSave() { const pid = profile().id, lv = rowingOf(pid).live, g = UI.rowLog; if (!lv || !g || !g.effort) return; const m = el("rowMeters"); const s = rowSave(pid, { level: lv.level, finished: g.finished, effort: g.effort, rowedSec: g.rowedSec, meters: parseFloat(m ? m.value : g.meters) * (rowingOf(pid).unit === "mi" ? 1609.344 : 1) }); UI.rowLog = null; render(); toast(s.next > s.level ? "Saved · up to level " + s.next : s.next < s.level ? "Saved · level " + s.next + " next" : "Saved"); },
+  rowUnit(t) { const m = el("rowMeters"); if (UI.rowLog && m) UI.rowLog.meters = m.value; rowingOf(profile().id).unit = t.dataset.v === "mi" ? "mi" : "m"; save(); render(); },
   rowDiscard() { rowingOf(profile().id).live = null; UI.rowLog = null; save(); render(); },
   rowLevel(t) { const r = rowingOf(profile().id); rowSetLevel(profile().id, r.level + (+t.dataset.d || 0)); render(); },
   ckSet(t) { UI.ck = UI.ck || {}; UI.ck[t.dataset.k] = t.dataset.v; render(); },
