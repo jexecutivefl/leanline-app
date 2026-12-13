@@ -478,6 +478,7 @@ function migrate(st) {
     if (tr.enrollmentHistory === undefined) tr.enrollmentHistory = [];
     if (tr.rest === undefined) tr.rest = null;
     if (tr.checkins === undefined) tr.checkins = {};
+    if (tr.rowing === undefined) tr.rowing = { level: 1, sessions: [], live: null };   // LL-671
   }
   installTemplates(st);                             // LL-647: templates are impersonal and reach every device
   for (const p of Object.values(st.profiles || {})) {
@@ -3322,7 +3323,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":144,"date":"2026-12-06","id":"149fe253e252"};
+const BUILD = {"n":145,"date":"2026-12-13","id":"61a71d73dc16"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -3416,7 +3417,7 @@ function render() {
     UI.tab === "prep" ? viewPrep() :
     UI.tab === "house" ? viewHouse() :
     UI.tab === "settings" ? viewSettings() :
-    UI.tab === "train" ? viewTrain(p) :
+    UI.tab === "train" ? (rowingOf(p.id).live ? viewRowLive(p) : '<!--row-->' + viewRow(p) + '<!--/row-->' + viewTrain(p)) :
     viewProgress(p));
   if (UI.tab === "today" && UI.animated) requestAnimationFrame(paintGauges);
   else if (UI.tab === "today") paintGauges();
@@ -6275,6 +6276,195 @@ function restPause(pid, now) {
 function restAdd(pid, seconds) { const rt = trainingOf(pid).rest; if (!rt) return; rt.seconds += seconds; rt.alerted = false; save(); }
 function restSkip(pid) { trainingOf(pid).rest = null; save(); }
 function fmtSec(s) { s = Math.ceil(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+/* ---- LL-671: rowing ladder (couch-to-5K style, adapts to how each row went) ----
+   Sources read 2026-12-13: Concept2 "Getting started" ("Start with a row of 3–5
+   minutes." · "3 minutes at 20 strokes per minute (spm), comfortable effort; 1
+   minute rest." · "row very easily for 2 minutes before starting the next 5 minute
+   piece") and Concept2 damper article ("starting out on a damper setting of 3–5").
+   The ladder below is the app's own, built from those blocks up to 30 minutes
+   continuous. The repeat / move-up / step-back rules are the app's own too
+   (couch-to-5K practice: repeat a step when it was a struggle). Rule per save:
+   two clean rows in a row at a level → up one; a row stopped early or with no
+   breath to talk → same level; two of those in a row → back one. Nothing else
+   moves the level except the person. */
+const ROW_LEVELS = [
+  { rows: [2, 2, 2, 2], rest: 1 },
+  { rows: [3, 3, 3, 3], rest: 1 },
+  { rows: [4, 4, 4, 4], rest: 1 },
+  { rows: [5, 5, 5, 5], rest: 1 },
+  { rows: [6, 6, 6, 6], rest: 1 },
+  { rows: [8, 8, 8], rest: 1 },
+  { rows: [10, 10], rest: 2 },
+  { rows: [10, 10, 10], rest: 1 },
+  { rows: [15, 15], rest: 2 },
+  { rows: [20, 10], rest: 2 },
+  { rows: [25], rest: 0 },
+  { rows: [30], rest: 0 }
+];
+const ROW_WARM = 300, ROW_COOL = 180, ROW_GAP_DAYS = 14;
+function rowingOf(pid) {
+  const t = trainingOf(pid);
+  if (!t.rowing || typeof t.rowing !== "object") t.rowing = { level: 1, sessions: [], live: null };
+  const r = t.rowing;
+  if (!Array.isArray(r.sessions)) r.sessions = [];
+  if (!(r.level >= 1 && r.level <= ROW_LEVELS.length)) r.level = 1;
+  if (r.live === undefined) r.live = null;
+  return r;
+}
+function rowLevelText(lv) {
+  const L = ROW_LEVELS[lv - 1];
+  if (L.rows.length === 1) return L.rows[0] + " min steady";
+  const same = L.rows.every(m => m === L.rows[0]);
+  return (same ? L.rows.length + " × " + L.rows[0] + " min" : L.rows.join(" + ") + " min") + ", " + L.rest + " min easy between";
+}
+function rowPhases(lv) {
+  const L = ROW_LEVELS[lv - 1];
+  const ph = [{ k: "warm", sec: ROW_WARM, label: "Warm-up · row easy" }];
+  L.rows.forEach((m, i) => {
+    ph.push({ k: "row", sec: m * 60, label: "Row " + (i + 1) + " of " + L.rows.length });
+    if (i < L.rows.length - 1 && L.rest) ph.push({ k: "easy", sec: L.rest * 60, label: "Easy · paddle or rest" });
+  });
+  ph.push({ k: "cool", sec: ROW_COOL, label: "Cool-down · row easy" });
+  return ph;
+}
+function rowTotalSec(lv) { return rowPhases(lv).reduce((a, p) => a + p.sec, 0); }
+function rowElapsed(live, now) {
+  if (!live) return 0;
+  return (live.elapsedBefore || 0) + (live.pausedAt ? 0 : Math.max(0, (now - live.startedAt) / 1000));
+}
+/* where the clock is: phase index, seconds left in it, rowing seconds done so far */
+function rowPhaseAt(lv, el) {
+  const ph = rowPhases(lv);
+  let t = 0, rowed = 0;
+  for (let i = 0; i < ph.length; i++) {
+    const end = t + ph[i].sec;
+    if (el < end) {
+      if (ph[i].k === "row") rowed += el - t;
+      return { i, phase: ph[i], rem: end - el, rowed, done: false, phases: ph };
+    }
+    if (ph[i].k === "row") rowed += ph[i].sec;
+    t = end;
+  }
+  return { i: ph.length - 1, phase: ph[ph.length - 1], rem: 0, rowed, done: true, phases: ph };
+}
+function rowStart(pid, now) {
+  const r = rowingOf(pid);
+  r.live = { level: r.level, startedAt: now || Date.now(), pausedAt: null, elapsedBefore: 0 };
+  save(); return r.live;
+}
+function rowPause(pid, now) {
+  const lv = rowingOf(pid).live; if (!lv) return;
+  now = now || Date.now();
+  if (lv.pausedAt) { lv.startedAt = now; lv.pausedAt = null; }
+  else { lv.elapsedBefore = rowElapsed(lv, now); lv.pausedAt = now; }
+  save();
+}
+/* a row is "clean" when every piece was finished and talking was still possible */
+function rowClean(s) { return s.finished === "all" && s.effort !== "noTalk"; }
+function rowDecide(sessions, level) {
+  const at = sessions.filter(s => s.level === level);
+  const last = at[at.length - 1], prev = at[at.length - 2];
+  if (!last) return { level, move: "same", why: "" };
+  if (rowClean(last) && prev && rowClean(prev)) {
+    if (level >= ROW_LEVELS.length) return { level, move: "same", why: "Two clean 30-minute rows. That is the top of the ladder — keep it, or add distance." };
+    return { level: level + 1, move: "up", why: "Two clean rows at level " + level + ". Moving up to level " + (level + 1) + "." };
+  }
+  if (rowClean(last)) return { level, move: "same", why: "Clean row. One more like it at level " + level + " moves you up." };
+  if (prev && !rowClean(prev) && level > 1) return { level: level - 1, move: "back", why: "Two hard rows in a row at level " + level + ". Stepping back to level " + (level - 1) + " to rebuild." };
+  return { level, move: "same", why: "That one was hard. Same level next time." };
+}
+function rowSave(pid, entry, today) {
+  const r = rowingOf(pid);
+  const s = {
+    date: today || isoDate(), level: entry.level,
+    finished: entry.finished === "all" ? "all" : "early",
+    effort: ["talk", "phrases", "noTalk"].indexOf(entry.effort) >= 0 ? entry.effort : null,
+    rowedSec: Math.max(0, Math.round(entry.rowedSec || 0)),
+    meters: (entry.meters > 0 && entry.meters < 100000) ? Math.round(entry.meters) : null
+  };
+  r.sessions.push(s);
+  const d = rowDecide(r.sessions, s.level);
+  s.next = d.level; s.why = d.why;
+  r.level = d.level; r.live = null;
+  save(); return s;
+}
+function rowSetLevel(pid, lv) {
+  const r = rowingOf(pid);
+  r.level = Math.min(ROW_LEVELS.length, Math.max(1, lv)); save();
+}
+/* long break: offer (never force) a step back */
+function rowGap(pid, today) {
+  const r = rowingOf(pid), last = r.sessions[r.sessions.length - 1];
+  if (!last || r.level <= 1) return 0;
+  const g = daysBetween(last.date, today || isoDate());
+  return g >= ROW_GAP_DAYS ? g : 0;
+}
+const ROW_EFFORT = { talk: "Could talk in full sentences", phrases: "Short phrases only", noTalk: "Could not talk" };
+function viewRowLive(p) {
+  const r = rowingOf(p.id), lv = r.live;
+  const at = rowPhaseAt(lv.level, rowElapsed(lv, Date.now()));
+  if (at.done || UI.rowLog) return viewRowLog(p, at);
+  const nx = at.phases[at.i + 1];
+  return '<div class="card" role="region" aria-label="Rowing"><div class="eyebrow">Rowing · level ' + lv.level + ' · ' + esc(rowLevelText(lv.level)) + '</div>' +
+    '<p id="rowPhase" style="margin:.5rem 0 0;font-size:1.5rem;font-weight:700">' + esc(at.phase.label) + '</p>' +
+    '<p id="rowClock" class="num" aria-live="off" style="margin:.2rem 0;font-size:3.5rem;font-weight:700;line-height:1.1">' + fmtSec(at.rem) + '</p>' +
+    '<p class="muted" style="margin:0;font-size:1rem">' + (nx ? 'Next: ' + esc(nx.label) + ' · ' + fmtSec(nx.sec) : 'Last part') + (lv.pausedAt ? ' · paused' : '') + '</p>' +
+    '<p class="muted" style="margin:.4rem 0 0;font-size:.9375rem">Damper 3–5 · about 20 strokes a minute · comfortable.</p>' +
+    '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="rowPause">' + (lv.pausedAt ? 'Resume' : 'Pause') + '</button>' +
+    '<div style="height:.5rem"></div><button class="btn full" data-act="rowEnd">End now and log it</button></div>';
+}
+function viewRowLog(p, at) {
+  const r = rowingOf(p.id), lv = r.live;
+  const g = UI.rowLog || (UI.rowLog = { finished: at.done ? "all" : "early", effort: null, rowedSec: at.rowed });
+  let h = '<div class="card" role="region" aria-label="Log the row"><div class="eyebrow">Log the row · level ' + lv.level + '</div>' +
+    '<p style="margin:.4rem 0 .2rem;font-size:1.0625rem">Rowed <b class="num">' + fmtSec(g.rowedSec) + '</b> of ' + fmtSec(ROW_LEVELS[lv.level - 1].rows.reduce((a, m) => a + m, 0) * 60) + ' planned.</p>';
+  h += prefRow("Finished?", [["all", "Every piece"], ["early", "Stopped early"]].map(([v, t]) => '<button class="chipbtn" data-act="rowLogSet" data-k="finished" data-v="' + v + '" aria-pressed="' + (g.finished === v) + '">' + t + '</button>').join(""));
+  h += prefRow("Breathing in the rows", Object.keys(ROW_EFFORT).map(v => '<button class="chipbtn" data-act="rowLogSet" data-k="effort" data-v="' + v + '" aria-pressed="' + (g.effort === v) + '">' + ROW_EFFORT[v] + '</button>').join(""));
+  h += '<label for="rowMeters" style="display:block;margin-top:.6rem">Meters on the monitor (optional)</label>' +
+    '<input id="rowMeters" type="number" inputmode="numeric" min="0" placeholder="e.g. 2400" value="' + (g.meters || "") + '">';
+  h += '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="rowSave"' + (g.effort ? '' : ' disabled aria-disabled="true"') + '>Save row</button>' +
+    '<div style="height:.5rem"></div><button class="btn full" data-act="rowDiscard">Discard, nothing saved</button></div>';
+  return h;
+}
+function viewRow(p) {
+  const r = rowingOf(p.id);
+  if (r.live) return viewRowLive(p);
+  const L = r.level, last = r.sessions[r.sessions.length - 1];
+  let h = '<div class="card" role="region" aria-label="Rowing"><div class="eyebrow">Rowing · level ' + L + ' of ' + ROW_LEVELS.length + '</div>' +
+    '<p style="margin:.4rem 0 0;font-size:1.5rem;font-weight:700">' + esc(rowLevelText(L)) + '</p>' +
+    '<p class="muted" style="margin:.2rem 0 0;font-size:.9375rem">5 min easy warm-up and 3 min cool-down included · about ' + Math.round(rowTotalSec(L) / 60) + ' min · goal: 30 min steady</p>';
+  if (last && last.why) h += '<p style="margin:.5rem 0 0;font-size:1rem">' + esc(last.why) + '</p>';
+  const gap = rowGap(p.id);
+  if (gap) h += '<p style="margin:.5rem 0 0;font-size:1rem">' + gap + ' days since the last row. Starting one level lower is an option. <button class="chipbtn" data-act="rowLevel" data-d="-1">Go to level ' + (L - 1) + '</button></p>';
+  h += '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="rowStart">Start level ' + L + ' row</button>' +
+    '<div class="wrap" style="margin-top:.5rem"><button class="chipbtn" data-act="rowLevel" data-d="-1"' + (L <= 1 ? ' disabled aria-disabled="true"' : '') + ' aria-label="Easier level">− Easier</button>' +
+    '<button class="chipbtn" data-act="rowLevel" data-d="1"' + (L >= ROW_LEVELS.length ? ' disabled aria-disabled="true"' : '') + ' aria-label="Harder level">+ Harder</button></div>';
+  const recent = r.sessions.slice(-6).reverse();
+  if (recent.length) {
+    h += '<table class="mono-table" style="margin-top:.6rem"><thead><tr><th scope="col">Date</th><th scope="col">Level</th><th scope="col">Rowed</th><th scope="col">Meters</th></tr></thead><tbody>';
+    for (const s of recent) h += '<tr><td>' + esc(fmtDate(s.date)) + '</td><td>' + s.level + (s.finished === "all" ? '' : ' (part)') + '</td><td>' + fmtSec(s.rowedSec) + '</td><td>' + (s.meters == null ? '—' : s.meters) + '</td></tr>';
+    h += '</tbody></table>';
+    const withM = r.sessions.filter(s => s.meters && s.rowedSec >= 60);
+    if (withM.length >= 2) {
+      const pace = s => s.rowedSec / s.meters * 500;
+      h += '<p class="muted" style="font-size:.875rem;margin:.3rem 0 0">Pace per 500 m: first ' + fmtSec(pace(withM[0])) + ' · latest ' + fmtSec(pace(withM[withM.length - 1])) + ' (includes the easy pieces only if you rowed through them).</p>';
+    }
+  }
+  return h + '</div>';
+}
+/* repaint the clock once a second; beep on each new phase */
+let rowLastPhase = null;
+function rowTick() {
+  if (!S || UI.tab !== "train") return;
+  const p = profile(); if (!p) return;
+  const lv = (S.training[p.id] || {}).rowing && S.training[p.id].rowing.live;
+  if (!lv || UI.rowLog) { rowLastPhase = null; return; }
+  const at = rowPhaseAt(lv.level, rowElapsed(lv, Date.now()));
+  const c = el("rowClock"); if (c) c.textContent = fmtSec(at.rem);
+  const key = at.done ? "done" : at.i;
+  if (rowLastPhase !== null && key !== rowLastPhase) { restAlert(false); render(); }
+  rowLastPhase = key;
+}
 /* ---- weekly recovery check-in ---- */
 function checkinOf(pid, weekId) { return ((trainingOf(pid).checkins || {})[weekId]) || null; }
 function saveCheckin(pid, weekId, fatigue, joints) {
@@ -8870,6 +9060,13 @@ const ACTS = {
     render(); toast("Logging for " + p.name);
   },
   ckEdit() { UI.ckEdit = true; const c = checkinOf(profile().id, weekIdOf(isoDate())); UI.ck = c ? { fatigue: c.fatigue, joints: c.joints } : null; render(); },
+  rowStart() { rowStart(profile().id); UI.rowLog = null; rowLastPhase = null; render(); },
+  rowPause() { rowPause(profile().id); render(); },
+  rowEnd() { const lv = rowingOf(profile().id).live; if (!lv) return; const at = rowPhaseAt(lv.level, rowElapsed(lv, Date.now())); if (!lv.pausedAt) rowPause(profile().id); UI.rowLog = { finished: at.done ? "all" : "early", effort: null, rowedSec: at.rowed }; render(); },
+  rowLogSet(t) { const m = el("rowMeters"); if (UI.rowLog && m) UI.rowLog.meters = m.value; UI.rowLog[t.dataset.k] = t.dataset.v; render(); },
+  rowSave() { const pid = profile().id, lv = rowingOf(pid).live, g = UI.rowLog; if (!lv || !g || !g.effort) return; const m = el("rowMeters"); const s = rowSave(pid, { level: lv.level, finished: g.finished, effort: g.effort, rowedSec: g.rowedSec, meters: parseFloat(m ? m.value : g.meters) }); UI.rowLog = null; render(); toast(s.next > s.level ? "Saved · up to level " + s.next : s.next < s.level ? "Saved · level " + s.next + " next" : "Saved"); },
+  rowDiscard() { rowingOf(profile().id).live = null; UI.rowLog = null; save(); render(); },
+  rowLevel(t) { const r = rowingOf(profile().id); rowSetLevel(profile().id, r.level + (+t.dataset.d || 0)); render(); },
   ckSet(t) { UI.ck = UI.ck || {}; UI.ck[t.dataset.k] = t.dataset.v; render(); },
   ckSave() { if (!UI.ck || !UI.ck.fatigue || !UI.ck.joints) return; saveCheckin(profile().id, weekIdOf(isoDate()), UI.ck.fatigue, UI.ck.joints); UI.ckEdit = false; UI.ck = null; render(); toast("Check-in saved"); },
   restPref(t) { S.settings[t.dataset.k] = t.dataset.v === "1"; save(); render(); },
@@ -9599,6 +9796,7 @@ function dockTick() {
   if (repaint) render();
 }
 if (typeof setInterval === "function") setInterval(dockTick, 1000);
+if (typeof setInterval === "function") setInterval(rowTick, 1000);   // LL-671
 if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (!document.hidden) dockTick(); });
 /* Re-rendering replaces every node; put focus back on the control that had it. */
 let focusKey = null;
