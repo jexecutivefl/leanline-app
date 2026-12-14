@@ -3323,7 +3323,7 @@ let S = null;
    so. pwa/build.mjs rewrites this ONE line with the commit count, the commit
    date and the build hash, so a phone can tell an old build from a new one
    without guessing. Nothing here is fetched; it is a constant. */
-const BUILD = {"n":150,"date":"2026-12-13","id":"013d3ed06df9"};
+const BUILD = {"n":151,"date":"2026-12-14","id":"3317269b38ae"};
 function buildLabel() {
   return BUILD.n ? "Version " + BUILD.n + " · " + BUILD.date + " · build " + BUILD.id : "Development copy — not an installed build";
 }
@@ -6434,7 +6434,7 @@ function viewRowLive(p) {
   return '<div class="card" role="region" aria-label="Rowing"><div class="eyebrow">Rowing · level ' + lv.level + ' · ' + esc(rowLevelText(lv.level)) + '</div>' +
     '<p id="rowPhase" style="margin:.5rem 0 0;font-size:1.5rem;font-weight:700">' + esc(at.phase.label) + '</p>' +
     '<p id="rowClock" class="num" aria-live="off" style="margin:.2rem 0;font-size:3.5rem;font-weight:700;line-height:1.1">' + fmtSec(at.rem) + '</p>' +
-    '<p class="muted" style="margin:0;font-size:1rem">' + (nx ? 'Next: ' + esc(nx.label) + ' · ' + fmtSec(nx.sec) : 'Last part') + (lv.pausedAt ? ' · paused' : '') + '</p>' +
+    '<p class="muted" style="margin:0;font-size:1rem">' + (nx ? 'Next: ' + esc(nx.label) + ' · ' + fmtSec(nx.sec) : 'Last part') + (lv.pausedAt ? ' · paused' : '') + '</p>' + viewHrLine() +
     '<p class="muted" style="margin:.4rem 0 0;font-size:.9375rem">Damper 3–5. Rows: push hard, breath for only a few words. Easy parts: paddle or stop and recover.</p>' +
     '<div class="wrap" style="margin-top:.5rem"><button class="chipbtn" data-act="rowVoice" aria-pressed="' + rowVoiceOn() + '">Voice ' + (rowVoiceOn() ? 'on' : 'off') + '</button></div>' +
     '<div style="height:.6rem"></div><button class="btn primary full tall" data-act="rowPause">' + (lv.pausedAt ? 'Resume' : 'Pause') + '</button>' +
@@ -6443,6 +6443,7 @@ function viewRowLive(p) {
 function viewRowLog(p, at) {
   const r = rowingOf(p.id), lv = r.live;
   const g = UI.rowLog || (UI.rowLog = { finished: at.done ? "all" : "early", effort: null, rowedSec: at.rowed });
+  if (g.hr == null && hrAvg()) g.hr = hrAvg();   // LL-675: the strap's average over the hard pieces
   let h = '<div class="card" role="region" aria-label="Log the row"><div class="eyebrow">Log the row · level ' + lv.level + '</div>' +
     '<p style="margin:.4rem 0 .2rem;font-size:1.0625rem">Rowed <b class="num">' + fmtSec(g.rowedSec) + '</b> of ' + fmtSec(ROW_LEVELS[lv.level - 1].rows.reduce((a, m) => a + m, 0) * 60) + ' planned.</p>';
   h += prefRow("Finished?", [["all", "Every piece"], ["early", "Stopped early"]].map(([v, t]) => '<button class="chipbtn" data-act="rowLogSet" data-k="finished" data-v="' + v + '" aria-pressed="' + (g.finished === v) + '">' + t + '</button>').join(""));
@@ -6529,6 +6530,33 @@ function rowKeepAwake(on) {
     if (!on && rowWake) { rowWake.release(); rowWake = null; }
   } catch (e) { /* no wake lock here; the screen may sleep */ }
 }
+/* LL-675: live heart rate. Only the iPhone app (ios/) can reach a Bluetooth strap; it
+   defines window.leanlineNative and calls window.__llHr({status, bpm, contact, name}).
+   In a browser none of this shows. Readings live in UI only; the AVERAGE of readings
+   taken during the hard row pieces is what gets saved with the row. */
+const HR = { status: "off", bpm: null, contact: true, name: "", rowSum: 0, rowN: 0 };
+function hrNative() { return typeof window !== "undefined" && !!(window.leanlineNative && window.leanlineNative.hr); }
+function hrCmd(cmd) { if (hrNative()) try { window.leanlineNative.hr(cmd); } catch (e) { /* app went away */ } }
+function hrAvg() { return HR.rowN ? Math.round(HR.rowSum / HR.rowN) : null; }
+function hrReset() { HR.rowSum = 0; HR.rowN = 0; }
+if (typeof window !== "undefined") window.__llHr = function (m) {
+  if (!m || typeof m !== "object") return;
+  if (typeof m.status === "string") HR.status = m.status;
+  if (typeof m.name === "string") HR.name = m.name.slice(0, 40);
+  if (typeof m.contact === "boolean") HR.contact = m.contact;
+  const b = Number(m.bpm);
+  HR.bpm = (b >= 30 && b <= 240 && HR.contact) ? Math.round(b) : (m.bpm === undefined ? HR.bpm : null);
+  const n = el("rowHrNow"); if (n) n.textContent = hrText();
+};
+function hrText() {
+  if (HR.status === "connected") return HR.bpm ? "♥ " + HR.bpm : (HR.contact ? "♥ connected, waiting" : "♥ strap not touching skin");
+  return { searching: "♥ looking for the strap…", lost: "♥ lost the strap, reconnecting…", denied: "♥ Bluetooth permission is off in Settings", bluetoothOff: "♥ Bluetooth is off" }[HR.status] || "";
+}
+function viewHrLine() {
+  if (!hrNative()) return "";
+  if (HR.status === "off") return '<div style="height:.5rem"></div><button class="btn full" data-act="hrConnect">Connect heart rate strap</button>';
+  return '<p id="rowHrNow" class="num" aria-live="off" style="margin:.4rem 0 0;font-size:1.75rem;font-weight:700">' + esc(hrText()) + '</p>';
+}
 /* repaint the clock once a second; speak (or beep) on each new phase */
 let rowLastPhase = null;
 function rowTick() {
@@ -6538,6 +6566,7 @@ function rowTick() {
   if (!lv || UI.rowLog) { rowLastPhase = null; return; }
   const at = rowPhaseAt(lv.level, rowElapsed(lv, Date.now()));
   const c = el("rowClock"); if (c) c.textContent = fmtSec(at.rem);
+  if (!lv.pausedAt && !at.done && at.phase.k === "row" && HR.bpm) { HR.rowSum += HR.bpm; HR.rowN++; }
   const key = at.done ? "done" : at.i;
   if (rowLastPhase !== null && key !== rowLastPhase) { if (!rowSay(rowCueFor(at))) restAlert(false); render(); }
   else if (!lv.pausedAt) { const c2 = rowInPhaseCue(at); if (c2 && !rowSaid[at.i + c2]) { rowSaid[at.i + c2] = true; rowSay(c2); } }
@@ -9138,14 +9167,15 @@ const ACTS = {
     render(); toast("Logging for " + p.name);
   },
   ckEdit() { UI.ckEdit = true; const c = checkinOf(profile().id, weekIdOf(isoDate())); UI.ck = c ? { fatigue: c.fatigue, joints: c.joints } : null; render(); },
-  rowStart() { rowStart(profile().id); UI.rowLog = null; rowLastPhase = null; rowSaid = {}; rowSay("warm"); rowKeepAwake(true); render(); },
+  rowStart() { rowStart(profile().id); UI.rowLog = null; rowLastPhase = null; rowSaid = {}; rowSay("warm"); rowKeepAwake(true); hrReset(); hrCmd({ cmd: "awake", on: true }); render(); },
+  hrConnect() { HR.status = "searching"; hrCmd({ cmd: "connect" }); render(); },
   rowVoice() { S.settings.rowVoice = !rowVoiceOn(); save(); render(); },
   rowPause() { rowPause(profile().id); render(); },
-  rowEnd() { const lv = rowingOf(profile().id).live; if (!lv) return; const at = rowPhaseAt(lv.level, rowElapsed(lv, Date.now())); if (!lv.pausedAt) rowPause(profile().id); UI.rowLog = { finished: at.done ? "all" : "early", effort: null, rowedSec: at.rowed }; render(); },
+  rowEnd() { const lv = rowingOf(profile().id).live; if (!lv) return; const at = rowPhaseAt(lv.level, rowElapsed(lv, Date.now())); if (!lv.pausedAt) rowPause(profile().id); UI.rowLog = { finished: at.done ? "all" : "early", effort: null, rowedSec: at.rowed, hr: hrAvg() }; render(); },
   rowLogSet(t) { const m = el("rowMeters"), hh = el("rowHr"); if (UI.rowLog && m) UI.rowLog.meters = m.value; if (UI.rowLog && hh) UI.rowLog.hr = hh.value; UI.rowLog[t.dataset.k] = t.dataset.v; render(); },
-  rowSave() { const pid = profile().id, lv = rowingOf(pid).live, g = UI.rowLog; if (!lv || !g || !g.effort) return; const m = el("rowMeters"); rowKeepAwake(false); const s = rowSave(pid, { level: lv.level, finished: g.finished, effort: g.effort, rowedSec: g.rowedSec, meters: parseFloat(m ? m.value : g.meters) * (rowingOf(pid).unit === "mi" ? 1609.344 : 1), hr: parseFloat(el("rowHr") ? el("rowHr").value : g.hr) }); UI.rowLog = null; render(); toast(s.next > s.level ? "Saved · up to level " + s.next : s.next < s.level ? "Saved · level " + s.next + " next" : "Saved"); },
+  rowSave() { const pid = profile().id, lv = rowingOf(pid).live, g = UI.rowLog; if (!lv || !g || !g.effort) return; const m = el("rowMeters"); rowKeepAwake(false); hrCmd({ cmd: "awake", on: false }); const s = rowSave(pid, { level: lv.level, finished: g.finished, effort: g.effort, rowedSec: g.rowedSec, meters: parseFloat(m ? m.value : g.meters) * (rowingOf(pid).unit === "mi" ? 1609.344 : 1), hr: parseFloat(el("rowHr") ? el("rowHr").value : g.hr) }); hrReset(); UI.rowLog = null; render(); toast(s.next > s.level ? "Saved · up to level " + s.next : s.next < s.level ? "Saved · level " + s.next + " next" : "Saved"); },
   rowUnit(t) { const m = el("rowMeters"), hh = el("rowHr"); if (UI.rowLog && m) UI.rowLog.meters = m.value; if (UI.rowLog && hh) UI.rowLog.hr = hh.value; rowingOf(profile().id).unit = t.dataset.v === "mi" ? "mi" : "m"; save(); render(); },
-  rowDiscard() { rowKeepAwake(false); rowingOf(profile().id).live = null; UI.rowLog = null; save(); render(); },
+  rowDiscard() { rowKeepAwake(false); hrCmd({ cmd: "awake", on: false }); hrReset(); rowingOf(profile().id).live = null; UI.rowLog = null; save(); render(); },
   rowLevel(t) { const r = rowingOf(profile().id); rowSetLevel(profile().id, r.level + (+t.dataset.d || 0)); render(); },
   ckSet(t) { UI.ck = UI.ck || {}; UI.ck[t.dataset.k] = t.dataset.v; render(); },
   ckSave() { if (!UI.ck || !UI.ck.fatigue || !UI.ck.joints) return; saveCheckin(profile().id, weekIdOf(isoDate()), UI.ck.fatigue, UI.ck.joints); UI.ckEdit = false; UI.ck = null; render(); toast("Check-in saved"); },
